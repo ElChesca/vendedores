@@ -29,8 +29,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.baboons.vendedorescalle.DailyMessage
+import com.baboons.vendedorescalle.MisObjetivos
 import com.baboons.vendedorescalle.SellerSession
+import com.baboons.vendedorescalle.muestraObjetivos
 import com.baboons.vendedorescalle.ui.components.EmptyState
+import com.baboons.vendedorescalle.ui.components.MisObjetivosDelMes
 import com.baboons.vendedorescalle.ui.components.PrimaryButton
 import com.baboons.vendedorescalle.ui.components.SectionTitle
 import com.baboons.vendedorescalle.ui.components.StatusPill
@@ -44,6 +47,7 @@ fun TodayScreen(
     messages: List<DailyMessage>,
     pending: Boolean,
     busy: Boolean,
+    objetivos: MisObjetivos?,
     onStart: () -> Unit,
     onRespond: (DailyMessage, Boolean, String) -> Unit,
     onRefresh: () -> Unit,
@@ -81,6 +85,9 @@ fun TodayScreen(
                     }
                 }
             }
+        }
+        if (muestraObjetivos(objetivos)) {
+            item { MisObjetivosDelMes(objetivos) }
         }
         item { SectionTitle("Mensajes", "Avisos del administrador para hoy") }
         if (messages.isEmpty()) {

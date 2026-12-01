@@ -129,6 +129,7 @@ class MainActivity : ComponentActivity() {
         var customers by remember { mutableStateOf(listOf<SellerCustomer>()) }
         var plan by remember { mutableStateOf(listOf<PlanEntry>()) }
         var summary by remember { mutableStateOf<SellerSummary?>(null) }
+        var objetivos by remember { mutableStateOf<MisObjetivos?>(null) }
         var selectedCustomer by remember { mutableStateOf<SellerCustomer?>(null) }
         var purchasesState by remember { mutableStateOf<CustomerPurchasesState>(CustomerPurchasesState.Loading) }
         var tab by remember { mutableStateOf(SellerTab.TODAY) }
@@ -329,8 +330,19 @@ class MainActivity : ComponentActivity() {
                 purchasesState = customerPurchasesState(result.status, result.error, result.json)
             }
         }
+        fun loadObjetivos(s: SellerSession) {
+            BaboonsApi.misObjetivos(s) { result ->
+                if (session?.businessId != s.businessId || session?.token != s.token) return@misObjetivos
+                val json = result.json
+                if (result.error != null || json == null) return@misObjetivos
+                val parsed = runCatching { MisObjetivos.fromJson(json) }.getOrNull() ?: return@misObjetivos
+                MisObjetivosCache.put(s.businessId, parsed)
+                objetivos = parsed
+            }
+        }
         fun loadDay(s: SellerSession) {
             flushPending(s)
+            loadObjetivos(s)
             busy = true
             BaboonsApi.jornada(s, today) { result ->
                 busy = false
@@ -357,7 +369,15 @@ class MainActivity : ComponentActivity() {
             }
         }
         LaunchedEffect(notice) { notice?.let { snackbarHostState.showSnackbar(it); notice = null } }
-        LaunchedEffect(session) { session?.let(::loadDay) }
+        LaunchedEffect(session?.businessId, session?.token) {
+            val actual = session
+            if (actual == null) {
+                objetivos = null
+                return@LaunchedEffect
+            }
+            objetivos = MisObjetivosCache.get(actual.businessId)
+            loadDay(actual)
+        }
         LaunchedEffect(verifyCustomer?.id) {
             val customer = verifyCustomer ?: return@LaunchedEffect
             val current = session ?: return@LaunchedEffect
@@ -401,6 +421,7 @@ class MainActivity : ComponentActivity() {
                                 SessionStore.clear(context)
                                 verifyCustomer = null
                                 selectedCustomer = null
+                                objetivos = null
                                 session = null
                             }) { Text("Salir") }
                         }
@@ -472,7 +493,7 @@ class MainActivity : ComponentActivity() {
                         onVerify = { openVerify(customer, fromDetail = true) }
                     )
                 } else when (tab) {
-                    SellerTab.TODAY -> TodayScreen(session!!, today, zona, jornadaAbierta, messages, pendingRequired, busy,
+                    SellerTab.TODAY -> TodayScreen(session!!, today, zona, jornadaAbierta, messages, pendingRequired, busy, objetivos,
                         onStart = { withLocationPermission {
                             val hasLocation = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
                                 ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
@@ -514,7 +535,7 @@ class MainActivity : ComponentActivity() {
                         onCustomer = ::openCustomer,
                         onVerify = { openVerify(it, fromDetail = false) }
                     )
-                    SellerTab.PLAN -> PlanScreen(customers, plan, jornadaAbierta, pendingRequired, busy, onVisit = { entry, result, notes ->
+                    SellerTab.PLAN -> PlanScreen(customers, plan, jornadaAbierta, pendingRequired, busy, objetivos, onVisit = { entry, result, notes ->
                         BaboonsApi.registrarVisita(session!!, today, entry.proyectadoId, entry.customerId, result, notes, UUID.randomUUID().toString()) { response ->
                             if (response.error != null) error = response.error else {
                                 response.json?.optLong("id")?.takeIf { it > 0 }?.let { dailyVisits.remember(today, entry.customerId, it) }
@@ -538,7 +559,8 @@ class MainActivity : ComponentActivity() {
                             callback(list)
                         }
                     }, onOpenCustomer = ::openCustomer, onVerify = { openVerify(it, fromDetail = false) })
-                    SellerTab.STATS -> StatsScreen(summary, onRange = { from, until ->
+                    SellerTab.STATS -> StatsScreen(summary, objetivos, onRange = { from, until ->
+                        loadObjetivos(session!!)
                         BaboonsApi.tablero(session!!, from, until) { result ->
                             if (result.error != null) error = result.error else summary = SellerSummary.fromJson(result.json ?: JSONObject())
                         }

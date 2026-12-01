@@ -1,0 +1,346 @@
+package com.baboons.vendedorescalle
+
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+
+class ObjetivosTest {
+    @After
+    fun limpiaCache() {
+        MisObjetivosCache.clear()
+    }
+
+    @Test
+    fun listaVaciaNoSeMuestraYNoFalla() {
+        val datos = MisObjetivos.fromJson(
+            JSONObject(
+                """
+                {
+                  "desde": "2026-12-01",
+                  "hasta": "2026-12-31",
+                  "hoy": "2026-12-01",
+                  "vendedor_id": 7,
+                  "vendedor_nombre": "Ana",
+                  "cantidad_objetivos": 0,
+                  "suma_pesos_pct": 0,
+                  "score_global": null,
+                  "semaforo_global": null,
+                  "objetivos": [],
+                  "fuente_default": "odoo",
+                  "extra": true
+                }
+                """.trimIndent()
+            )
+        )
+
+        assertTrue(datos.objetivos.isEmpty())
+        assertFalse(muestraObjetivos(datos))
+        assertFalse(muestraObjetivos(null))
+        assertNull(datos.scoreGlobal)
+        assertNull(datos.semaforoGlobal)
+        assertEquals(0, datos.cantidadObjetivos)
+        assertEquals("Ana", datos.vendedorNombre)
+
+        val sinClave = MisObjetivos.fromJson(JSONObject())
+        assertTrue(sinClave.objetivos.isEmpty())
+        assertFalse(muestraObjetivos(sinClave))
+        assertNull(sinClave.scoreGlobal)
+    }
+
+    @Test
+    fun pesoCeroSeOcultaYElRestoSeMuestra() {
+        val datos = MisObjetivos.fromJson(envoltorio(
+            """
+            {
+              "id": 3,
+              "titulo": "Producto foco",
+              "tipo_objetivo": "CANTIDAD_PRODUCTO",
+              "unidad_medida": "unidades",
+              "peso_pct": 0,
+              "meta_valor": 40,
+              "valor_actual": 10,
+              "cumplimiento_pct": 25,
+              "faltante": 30,
+              "dias_habiles_restantes": 4,
+              "meta_diaria_restante": 7.5,
+              "semaforo": "rojo"
+            }
+            """,
+            hoy = "2026-12-10",
+            hasta = "2026-12-31"
+        ))
+        val objetivo = datos.objetivos.single()
+
+        assertEquals(0.0, objetivo.pesoPct, 0.001)
+        assertFalse(objetivoMuestraPeso(objetivo.pesoPct))
+        assertFalse(objetivoMuestraPeso(0.0))
+        assertFalse(objetivoMuestraPeso(-5.0))
+        assertTrue(objetivoMuestraPeso(15.0))
+        assertEquals("10 unidades / 40 unidades", objetivoValoresTexto(objetivo.valorActual, objetivo.metaValor, objetivo.unidadMedida))
+        assertEquals(
+            "Falta 30 unidades · 7,5 unidades/día en 4 días hábiles",
+            datos.textoDe(objetivo)
+        )
+    }
+
+    @Test
+    fun sobrecumplimientoMuestraElPorcentajeRealYLaBarraEnCien() {
+        val datos = MisObjetivos.fromJson(envoltorio(
+            """
+            {
+              "id": 9,
+              "titulo": "Facturación",
+              "tipo_objetivo": "IMPORTE_TOTAL",
+              "unidad_medida": "ARS",
+              "peso_pct": 50,
+              "meta_valor": 10000000,
+              "valor_actual": 13540000,
+              "cumplimiento_pct": "135.4",
+              "faltante": 0,
+              "dias_habiles_restantes": 6,
+              "meta_diaria_restante": 0,
+              "semaforo": "VERDE",
+              "campo_extra": {"no": "usar"}
+            }
+            """,
+            score = "135.4",
+            semaforo = "verde"
+        ))
+        val objetivo = datos.objetivos.single()
+
+        assertEquals(135.4, objetivo.cumplimientoPct, 0.001)
+        assertEquals(135.4, datos.scoreGlobal!!, 0.001)
+        assertEquals("verde", objetivo.semaforo)
+        assertEquals("135,4%", objetivo.cumplimientoPct.percentLabel())
+        assertEquals(1f, objetivoProgreso(objetivo.cumplimientoPct))
+        assertEquals(0.4f, objetivoProgreso(40.0))
+        assertTrue(objetivoMuestraPeso(objetivo.pesoPct))
+        assertEquals("Meta cumplida", datos.textoDe(objetivo))
+        assertEquals("$ 13.540.000 / $ 10.000.000", objetivoValoresTexto(objetivo.valorActual, objetivo.metaValor, objetivo.unidadMedida))
+    }
+
+    @Test
+    fun mesCerradoNoArmaLaMetaDiaria() {
+        val porFecha = MisObjetivos.fromJson(envoltorio(
+            """
+            {
+              "titulo": "Cobertura",
+              "unidad_medida": "clientes",
+              "cumplimiento_pct": 40,
+              "faltante": 12,
+              "dias_habiles_restantes": 5,
+              "meta_diaria_restante": 0,
+              "semaforo": "rojo"
+            }
+            """,
+            hoy = "2026-12-31",
+            hasta = "2026-11-30"
+        ))
+        assertEquals("Faltó 12 clientes", porFecha.textoDe(porFecha.objetivos.single()))
+        assertFalse(porFecha.textoDe(porFecha.objetivos.single()).contains("/día"))
+
+        val sinDias = MisObjetivos.fromJson(envoltorio(
+            """
+            {
+              "titulo": "Bultos",
+              "unidad_medida": "bultos",
+              "cumplimiento_pct": 80,
+              "faltante": 4,
+              "dias_habiles_restantes": 0,
+              "meta_diaria_restante": 999,
+              "semaforo": "amarillo"
+            }
+            """,
+            hoy = "2026-12-10",
+            hasta = "2026-12-31"
+        ))
+        assertTrue(mesCerrado("2026-12-10", "2026-12-31", 0))
+        assertEquals("Faltó 4 bultos", sinDias.textoDe(sinDias.objetivos.single()))
+        assertFalse(sinDias.textoDe(sinDias.objetivos.single()).contains("999"))
+        assertFalse(sinDias.textoDe(sinDias.objetivos.single()).contains("/día"))
+
+        val cubierto = MisObjetivos.fromJson(envoltorio(
+            """
+            {"cumplimiento_pct": 100, "faltante": 0, "dias_habiles_restantes": 0, "unidad_medida": "ARS"}
+            """,
+            hoy = "2027-01-02",
+            hasta = "2026-12-31"
+        ))
+        assertEquals("Meta cumplida", cubierto.textoDe(cubierto.objetivos.single()))
+    }
+
+    @Test
+    fun legacyYTextoAbiertoUsanLosNumerosDelErp() {
+        val datos = MisObjetivos.fromJson(envoltorio(
+            """
+            {
+              "id": 15,
+              "es_legacy": true,
+              "titulo": "Objetivo de Venta Mensual",
+              "tipo_objetivo": "IMPORTE_TOTAL",
+              "tipo_nombre": "Importe total",
+              "unidad_medida": "ARS",
+              "peso_pct": 100,
+              "meta_valor": 12450000,
+              "valor_actual": 1000000,
+              "cumplimiento_pct": 8,
+              "faltante": 999,
+              "dias_habiles_restantes": 10,
+              "meta_diaria_restante": 50,
+              "semaforo": "rojo",
+              "aviso": null,
+              "config_json": {"ignorado": true},
+              "fuente_datos": "auto",
+              "fuente_efectiva": "odoo"
+            }
+            """,
+            hoy = "2026-12-01",
+            hasta = "2026-12-31",
+            score = "8",
+            semaforo = "rojo"
+        ))
+        val objetivo = datos.objetivos.single()
+
+        assertTrue(objetivo.esLegacy)
+        assertEquals(15L, objetivo.id)
+        assertEquals("Objetivo de Venta Mensual", objetivo.tituloVisible())
+        assertEquals("odoo", objetivo.fuenteEfectiva)
+        assertNull(objetivo.aviso)
+        assertEquals("$ 12.450.000", formatPesosAr(12_450_000.0))
+        assertEquals("$ 1.000.000 / $ 12.450.000", objetivoValoresTexto(objetivo.valorActual, objetivo.metaValor, objetivo.unidadMedida))
+        assertEquals("Falta $ 999 · $ 50/día en 10 días hábiles", datos.textoDe(objetivo))
+        assertFalse(datos.textoDe(objetivo).contains("11.450.000"))
+    }
+
+    @Test
+    fun nullsYCamposExtraNoRompenElParseo() {
+        val datos = MisObjetivos.fromJson(
+            JSONObject(
+                """
+                {
+                  "desde": null,
+                  "hasta": null,
+                  "hoy": null,
+                  "vendedor_id": null,
+                  "vendedor_nombre": null,
+                  "cantidad_objetivos": null,
+                  "suma_pesos_pct": null,
+                  "score_global": null,
+                  "semaforo_global": "azul",
+                  "objetivos": [
+                    {
+                      "id": null,
+                      "es_legacy": null,
+                      "titulo": null,
+                      "tipo_objetivo": null,
+                      "tipo_nombre": "  ",
+                      "fecha_desde": null,
+                      "fecha_hasta": null,
+                      "meta_valor": null,
+                      "valor_actual": null,
+                      "unidad_medida": null,
+                      "peso_pct": null,
+                      "fuente_efectiva": null,
+                      "cumplimiento_pct": null,
+                      "ritmo_esperado_pct": null,
+                      "desvio_ritmo_pct": null,
+                      "faltante": null,
+                      "dias_habiles_restantes": null,
+                      "meta_diaria_restante": null,
+                      "semaforo": null,
+                      "aviso": null,
+                      "sorpresa": "hola"
+                    },
+                    "no-es-objeto",
+                    null
+                  ],
+                  "umbrales": {"verde": 90}
+                }
+                """.trimIndent()
+            )
+        )
+        val objetivo = datos.objetivos.single()
+
+        assertEquals(1, datos.cantidadObjetivos)
+        assertEquals(0L, datos.vendedorId)
+        assertEquals("", datos.vendedorNombre)
+        assertNull(datos.scoreGlobal)
+        assertNull(datos.semaforoGlobal)
+        assertEquals(0.0, datos.sumaPesosPct, 0.001)
+        assertFalse(objetivo.esLegacy)
+        assertEquals(0L, objetivo.id)
+        assertEquals("Objetivo", objetivo.tituloVisible())
+        assertEquals(0.0, objetivo.metaValor, 0.001)
+        assertEquals(0.0, objetivo.valorActual, 0.001)
+        assertEquals(0.0, objetivo.pesoPct, 0.001)
+        assertFalse(objetivoMuestraPeso(objetivo.pesoPct))
+        assertNull(objetivo.semaforo)
+        assertNull(objetivo.aviso)
+        assertEquals(0, objetivo.diasHabilesRestantes)
+        assertEquals("Faltó 0", datos.textoDe(objetivo))
+        assertEquals("1 día hábil", diaHabilTexto(1))
+    }
+
+    @Test
+    fun rangoDelMesYCachePorNegocio() {
+        assertEquals("America/Argentina/Buenos_Aires", ZONA_ARGENTINA.id)
+        assertEquals("2026-12-01" to "2026-12-31", rangoMesCalendarioArgentina(LocalDate.of(2026, 12, 1)))
+        assertEquals("2026-02-01" to "2026-02-28", rangoMesCalendarioArgentina(LocalDate.of(2026, 2, 15)))
+        assertEquals("2028-02-01" to "2028-02-29", rangoMesCalendarioArgentina(LocalDate.of(2028, 2, 10)))
+        assertEquals(
+            "negocios/4/vendedores-calle/mis-objetivos?desde=2026-12-01&hasta=2026-12-31",
+            rutaMisObjetivos(4, "2026-12-01", "2026-12-31")
+        )
+
+        val uno = MisObjetivos.fromJson(JSONObject("""{"vendedor_id":1,"objetivos":[]}"""))
+        val dos = uno.copy(vendedorId = 2)
+        MisObjetivosCache.put(10, uno)
+        MisObjetivosCache.put(20, dos)
+        assertEquals(2L, MisObjetivosCache.get(20)!!.vendedorId)
+        MisObjetivosCache.onSession(10)
+        assertEquals(1L, MisObjetivosCache.get(10)!!.vendedorId)
+        assertNull(MisObjetivosCache.get(20))
+        MisObjetivosCache.clear()
+        assertNull(MisObjetivosCache.get(10))
+        MisObjetivosCache.onSession(null)
+        MisObjetivosCache.put(10, uno)
+        MisObjetivosCache.onSession(null)
+        assertNull(MisObjetivosCache.get(10))
+    }
+
+    private fun diaHabilTexto(dias: Int): String =
+        objetivoAvanceTexto(10.0, 1.0, 1.0, dias, "unidades", "2026-12-01", "2026-12-31")
+            .substringAfter("en ")
+
+    private fun envoltorio(
+        objetivo: String,
+        hoy: String = "2026-12-10",
+        hasta: String = "2026-12-31",
+        score: String? = null,
+        semaforo: String? = null
+    ): JSONObject {
+        val scoreJson = score?.let { """"$it"""" } ?: "null"
+        val semaforoJson = semaforo?.let { """"$it"""" } ?: "null"
+        return JSONObject(
+            """
+            {
+              "desde": "2026-12-01",
+              "hasta": "$hasta",
+              "hoy": "$hoy",
+              "vendedor_id": 7,
+              "vendedor_nombre": "Ana",
+              "cantidad_objetivos": 1,
+              "suma_pesos_pct": 100,
+              "score_global": $scoreJson,
+              "semaforo_global": $semaforoJson,
+              "objetivos": [$objetivo]
+            }
+            """.trimIndent()
+        )
+    }
+}

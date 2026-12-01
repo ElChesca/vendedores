@@ -32,14 +32,17 @@ object SessionStore {
             businessName = payload.optString("negocio_nombre")
         )
         if (session.businessId <= 0 || session.sellerId <= 0) return null
+        val anterior = load(context)?.businessId
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString("token", token)
             .apply()
+        if (anterior != session.businessId) MisObjetivosCache.onSession(session.businessId)
         return session
     }
 
     fun clear(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+        MisObjetivosCache.clear()
     }
 
     private fun decodePayload(token: String): JSONObject? {
