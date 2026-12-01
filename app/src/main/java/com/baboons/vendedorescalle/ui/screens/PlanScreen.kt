@@ -45,10 +45,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.baboons.vendedorescalle.MisObjetivos
 import com.baboons.vendedorescalle.PlanEntry
 import com.baboons.vendedorescalle.SellerCustomer
+import com.baboons.vendedorescalle.muestraObjetivos
 import com.baboons.vendedorescalle.ui.components.EmptyState
-import com.baboons.vendedorescalle.ui.components.SectionTitle
+import com.baboons.vendedorescalle.ui.components.MisObjetivosDelMes
 
 @Composable
 fun PlanScreen(
@@ -57,6 +59,7 @@ fun PlanScreen(
     open: Boolean,
     pending: Boolean,
     busy: Boolean,
+    objetivos: MisObjetivos?,
     onVisit: (PlanEntry, String, String) -> Unit,
     onSave: (Map<Long, Double>) -> Unit,
     onRefresh: () -> Unit,
@@ -84,12 +87,15 @@ fun PlanScreen(
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
         )
-        when {
-            !open -> EmptyState("Comenza la jornada", "Para armar el proyectado y registrar visitas tenes que iniciar la jornada.", Icons.Outlined.Schedule, Modifier.weight(1f))
-            pending -> EmptyState("Mensajes pendientes", "Primero lee y acepta los mensajes obligatorios en Jornada.", Icons.Outlined.Lock, Modifier.weight(1f))
-            customers.isEmpty() -> EmptyState("Sin clientes para hoy", "No hay clientes asignados. Podes agregar una excepcion o actualizar la lista.", Icons.Outlined.Group, Modifier.weight(1f))
-            else -> LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(customers, key = { it.id }) { customer ->
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (muestraObjetivos(objetivos)) {
+                item { MisObjetivosDelMes(objetivos) }
+            }
+            when {
+                !open -> item { EmptyState("Comenza la jornada", "Para armar el proyectado y registrar visitas tenes que iniciar la jornada.", Icons.Outlined.Schedule) }
+                pending -> item { EmptyState("Mensajes pendientes", "Primero lee y acepta los mensajes obligatorios en Jornada.", Icons.Outlined.Lock) }
+                customers.isEmpty() -> item { EmptyState("Sin clientes para hoy", "No hay clientes asignados. Podes agregar una excepcion o actualizar la lista.", Icons.Outlined.Group) }
+                else -> items(customers, key = { it.id }) { customer ->
                     val amount = selected[customer.id]
                     val planEntry = plan.firstOrNull { it.customerId == customer.id }
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {

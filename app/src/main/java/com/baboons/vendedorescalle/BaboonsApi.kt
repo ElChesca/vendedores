@@ -76,6 +76,11 @@ object BaboonsApi {
     fun tablero(session: SellerSession, from: String, until: String, callback: (ApiResult) -> Unit) =
         request("GET", biz(session, "vendedores-calle/tablero?desde=${encode(from)}&hasta=${encode(until)}&vendedor_id=${session.sellerId}"), session, null, callback)
 
+    fun misObjetivos(session: SellerSession, callback: (ApiResult) -> Unit) {
+        val (desde, hasta) = rangoMesCalendarioArgentina()
+        request("GET", rutaMisObjetivos(session.businessId, desde, hasta), session, null, callback)
+    }
+
     fun pedidosCliente(session: SellerSession, customerId: Long, callback: (ApiResult) -> Unit) =
         request("GET", biz(session, "vendedores-calle/clientes/$customerId/pedidos-odoo"), session, null, callback)
 
