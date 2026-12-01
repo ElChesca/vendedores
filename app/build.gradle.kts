@@ -30,7 +30,7 @@ android {
     productFlavors {
         create("prod") {
             dimension = "env"
-            buildConfigField("String", "BABOONS_API_BASE", "\"https://concesionarias.baboons.com.ar/api/\"")
+            buildConfigField("String", "BABOONS_API_BASE", "\"https://distri.baboons.com.ar/api/\"")
             buildConfigField("boolean", "IS_TESTING", "false")
         }
         create("qa") {

@@ -13,7 +13,7 @@ class BuildVariantTest {
         when (BuildConfig.FLAVOR) {
             "prod" -> {
                 assertEquals(false, BuildConfig.IS_TESTING)
-                assertEquals("https://concesionarias.baboons.com.ar/api/", base)
+                assertEquals("https://distri.baboons.com.ar/api/", base)
                 assertEquals("com.baboons.vendedorescalle", BuildConfig.APPLICATION_ID)
                 assertEquals("0.1.0", BuildConfig.VERSION_NAME)
             }
