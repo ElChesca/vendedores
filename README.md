@@ -30,7 +30,7 @@ La base URL sale de `BuildConfig.BABOONS_API_BASE`. Las dos variantes mantienen 
 
 | Variante | Comando | API | APK |
 |---|---|---|---|
-| Produccion debug | `./gradlew assembleProdDebug` | `https://concesionarias.baboons.com.ar/api/` | `app/build/outputs/apk/prod/debug/app-prod-debug.apk` |
+| Produccion debug | `./gradlew assembleProdDebug` | `https://distri.baboons.com.ar/api/` | `app/build/outputs/apk/prod/debug/app-prod-debug.apk` |
 | Produccion release | `./gradlew assembleProdRelease` | igual | `app/build/outputs/apk/prod/release/app-prod-release-unsigned.apk` |
 | Testing debug | `./gradlew assembleTestingDebug` | `https://testing.baboons.com.ar/api/` | `app/build/outputs/apk/qa/debug/app-qa-debug.apk` |
 | Testing release | `./gradlew assembleTestingRelease` | igual | `app/build/outputs/apk/qa/release/app-qa-release-unsigned.apk` |
