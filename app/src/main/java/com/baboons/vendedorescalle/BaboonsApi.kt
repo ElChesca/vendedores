@@ -78,7 +78,13 @@ object BaboonsApi {
 
     fun misObjetivos(session: SellerSession, callback: (ApiResult) -> Unit) {
         val (desde, hasta) = rangoMesCalendarioArgentina()
-        request("GET", rutaMisObjetivos(session.businessId, desde, hasta), session, null, callback)
+        request(
+            "GET",
+            rutaMisObjetivos(session.businessId, desde, hasta, session.sellerId),
+            session,
+            null,
+            callback
+        )
     }
 
     fun pedidosCliente(session: SellerSession, customerId: Long, callback: (ApiResult) -> Unit) =

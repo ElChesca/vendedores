@@ -130,6 +130,7 @@ class MainActivity : ComponentActivity() {
         var plan by remember { mutableStateOf(listOf<PlanEntry>()) }
         var summary by remember { mutableStateOf<SellerSummary?>(null) }
         var objetivos by remember { mutableStateOf<MisObjetivos?>(null) }
+        var objetivosError by remember { mutableStateOf(false) }
         var selectedCustomer by remember { mutableStateOf<SellerCustomer?>(null) }
         var purchasesState by remember { mutableStateOf<CustomerPurchasesState>(CustomerPurchasesState.Loading) }
         var tab by remember { mutableStateOf(SellerTab.TODAY) }
@@ -331,11 +332,30 @@ class MainActivity : ComponentActivity() {
             }
         }
         fun loadObjetivos(s: SellerSession) {
+            val (desde, hasta) = rangoMesCalendarioArgentina()
+            val url = urlMisObjetivosSinToken(
+                BuildConfig.BABOONS_API_BASE,
+                s.businessId,
+                desde,
+                hasta,
+                s.sellerId,
+                s.token
+            )
             BaboonsApi.misObjetivos(s) { result ->
+                val carga = interpretarRespuestaObjetivos(result.status, result.error, result.json)
+                val linea = sinToken(
+                    lineaLogMisObjetivos(url, result.status, carga.error, carga.recibidos, carga.parseados),
+                    s.token
+                )
+                if (carga.avisoError) android.util.Log.w("BondVendedores", linea)
+                else android.util.Log.i("BondVendedores", linea)
                 if (session?.businessId != s.businessId || session?.token != s.token) return@misObjetivos
-                val json = result.json
-                if (result.error != null || json == null) return@misObjetivos
-                val parsed = runCatching { MisObjetivos.fromJson(json) }.getOrNull() ?: return@misObjetivos
+                if (carga.avisoError) {
+                    objetivosError = true
+                    return@misObjetivos
+                }
+                objetivosError = false
+                val parsed = carga.datos ?: return@misObjetivos
                 MisObjetivosCache.put(s.businessId, parsed)
                 objetivos = parsed
             }
@@ -373,8 +393,10 @@ class MainActivity : ComponentActivity() {
             val actual = session
             if (actual == null) {
                 objetivos = null
+                objetivosError = false
                 return@LaunchedEffect
             }
+            objetivosError = false
             objetivos = MisObjetivosCache.get(actual.businessId)
             loadDay(actual)
         }
@@ -422,6 +444,7 @@ class MainActivity : ComponentActivity() {
                                 verifyCustomer = null
                                 selectedCustomer = null
                                 objetivos = null
+                                objetivosError = false
                                 session = null
                             }) { Text("Salir") }
                         }
@@ -494,6 +517,8 @@ class MainActivity : ComponentActivity() {
                     )
                 } else when (tab) {
                     SellerTab.TODAY -> TodayScreen(session!!, today, zona, jornadaAbierta, messages, pendingRequired, busy, objetivos,
+                        objetivosError = objetivosError,
+                        onRetryObjetivos = { loadObjetivos(session!!) },
                         onStart = { withLocationPermission {
                             val hasLocation = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
                                 ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
@@ -535,7 +560,10 @@ class MainActivity : ComponentActivity() {
                         onCustomer = ::openCustomer,
                         onVerify = { openVerify(it, fromDetail = false) }
                     )
-                    SellerTab.PLAN -> PlanScreen(customers, plan, jornadaAbierta, pendingRequired, busy, objetivos, onVisit = { entry, result, notes ->
+                    SellerTab.PLAN -> PlanScreen(customers, plan, jornadaAbierta, pendingRequired, busy, objetivos,
+                        objetivosError = objetivosError,
+                        onRetryObjetivos = { loadObjetivos(session!!) },
+                        onVisit = { entry, result, notes ->
                         BaboonsApi.registrarVisita(session!!, today, entry.proyectadoId, entry.customerId, result, notes, UUID.randomUUID().toString()) { response ->
                             if (response.error != null) error = response.error else {
                                 response.json?.optLong("id")?.takeIf { it > 0 }?.let { dailyVisits.remember(today, entry.customerId, it) }
@@ -559,7 +587,12 @@ class MainActivity : ComponentActivity() {
                             callback(list)
                         }
                     }, onOpenCustomer = ::openCustomer, onVerify = { openVerify(it, fromDetail = false) })
-                    SellerTab.STATS -> StatsScreen(summary, objetivos, onRange = { from, until ->
+                    SellerTab.STATS -> StatsScreen(
+                        summary,
+                        objetivos,
+                        objetivosError = objetivosError,
+                        onRetryObjetivos = { loadObjetivos(session!!) },
+                        onRange = { from, until ->
                         loadObjetivos(session!!)
                         BaboonsApi.tablero(session!!, from, until) { result ->
                             if (result.error != null) error = result.error else summary = SellerSummary.fromJson(result.json ?: JSONObject())

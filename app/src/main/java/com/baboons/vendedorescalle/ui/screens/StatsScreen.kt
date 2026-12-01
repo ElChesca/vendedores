@@ -28,7 +28,8 @@ import com.baboons.vendedorescalle.MisObjetivos
 import com.baboons.vendedorescalle.SellerSummary
 import com.baboons.vendedorescalle.fuenteLabel
 import com.baboons.vendedorescalle.money
-import com.baboons.vendedorescalle.muestraObjetivos
+import com.baboons.vendedorescalle.TarjetaObjetivos
+import com.baboons.vendedorescalle.tarjetaObjetivos
 import com.baboons.vendedorescalle.pretty
 import com.baboons.vendedorescalle.ui.components.EmptyState
 import com.baboons.vendedorescalle.ui.components.KpiCard
@@ -38,7 +39,13 @@ import com.baboons.vendedorescalle.ui.components.SectionTitle
 import java.time.LocalDate
 
 @Composable
-fun StatsScreen(summary: SellerSummary?, objetivos: MisObjetivos?, onRange: (String, String) -> Unit) {
+fun StatsScreen(
+    summary: SellerSummary?,
+    objetivos: MisObjetivos?,
+    objetivosError: Boolean = false,
+    onRetryObjetivos: () -> Unit = {},
+    onRange: (String, String) -> Unit
+) {
     var periodDays by remember { mutableIntStateOf(1) }
     val until = LocalDate.now()
     val from = until.minusDays((periodDays - 1).toLong())
@@ -63,6 +70,9 @@ fun StatsScreen(summary: SellerSummary?, objetivos: MisObjetivos?, onRange: (Str
             }
         }
         if (summary == null) {
+            if (tarjetaObjetivos(objetivos, objetivosError) != TarjetaObjetivos.OCULTA) {
+                item { MisObjetivosDelMes(objetivos, expanded = true, avisoError = objetivosError, onRetry = onRetryObjetivos) }
+            }
             item { EmptyState("Todavia no hay datos", "Cuando haya proyectado o ventas, los indicadores van a aparecer aca.", Icons.Outlined.Insights) }
         } else if (!summary.contratoNuevo) {
             item {
@@ -81,8 +91,8 @@ fun StatsScreen(summary: SellerSummary?, objetivos: MisObjetivos?, onRange: (Str
                     progress = (summary.conversionPercent / 100.0).toFloat()
                 )
             }
-            if (muestraObjetivos(objetivos)) {
-                item { MisObjetivosDelMes(objetivos, expanded = true) }
+            if (tarjetaObjetivos(objetivos, objetivosError) != TarjetaObjetivos.OCULTA) {
+                item { MisObjetivosDelMes(objetivos, expanded = true, avisoError = objetivosError, onRetry = onRetryObjetivos) }
             }
             item {
                 KpiCard(
@@ -94,8 +104,8 @@ fun StatsScreen(summary: SellerSummary?, objetivos: MisObjetivos?, onRange: (Str
             }
         } else {
             item { SourceChip(fuenteLabel(summary.fuente)) }
-            if (muestraObjetivos(objetivos)) {
-                item { MisObjetivosDelMes(objetivos, expanded = true) }
+            if (tarjetaObjetivos(objetivos, objetivosError) != TarjetaObjetivos.OCULTA) {
+                item { MisObjetivosDelMes(objetivos, expanded = true, avisoError = objetivosError, onRetry = onRetryObjetivos) }
             }
             item { SectionTitle("Últimos pedidos", "Confirmados más recientes") }
             item { OrdersList(summary.recentOrders) }
