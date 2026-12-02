@@ -32,6 +32,8 @@ import com.baboons.vendedorescalle.DailyMessage
 import com.baboons.vendedorescalle.MisObjetivos
 import com.baboons.vendedorescalle.SellerSession
 import com.baboons.vendedorescalle.TarjetaObjetivos
+import com.baboons.vendedorescalle.avisoVisitasSinEnviar
+import com.baboons.vendedorescalle.etiquetaZona
 import com.baboons.vendedorescalle.tarjetaObjetivos
 import com.baboons.vendedorescalle.ui.components.EmptyState
 import com.baboons.vendedorescalle.ui.components.MisObjetivosDelMes
@@ -48,6 +50,7 @@ fun TodayScreen(
     messages: List<DailyMessage>,
     pending: Boolean,
     busy: Boolean,
+    pendingVisits: Int = 0,
     objetivos: MisObjetivos?,
     objetivosError: Boolean = false,
     onRetryObjetivos: () -> Unit = {},
@@ -70,10 +73,7 @@ fun TodayScreen(
                         StatusPill(if (open) "En curso" else "Sin iniciar", active = open)
                     }
                     Text(
-                        buildString {
-                            append(date)
-                            if (zone.isNotBlank()) append("  ·  Zona $zone")
-                        },
+                        "$date  ·  ${etiquetaZona(zone)}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -82,6 +82,13 @@ fun TodayScreen(
                         PrimaryButton("Comenzar jornada", onStart, busy = busy)
                     } else {
                         Text("Seguimiento de ubicacion activo", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                        if (pendingVisits > 0) {
+                            Text(
+                                avisoVisitasSinEnviar(pendingVisits),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
                         OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth().height(52.dp), shape = MaterialTheme.shapes.medium) {
                             Text("Cerrar jornada")
                         }

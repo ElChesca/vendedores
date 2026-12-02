@@ -15,6 +15,7 @@ import com.google.android.gms.tasks.CancellationTokenSource
 import com.google.android.gms.tasks.Task
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** San Luis capital: fallback cuando no hay ubicación ni clientes con coordenadas. */
 val SanLuisCapital = LatLng(-33.3017, -66.3378)
@@ -70,6 +71,51 @@ suspend fun fusedCurrentLocation(context: Context): LatLng? {
     } finally {
         cancellation.cancel()
     }
+}
+
+/**
+ * Fix para registrar una visita: GPS actual (hasta 10 s) y, si no llega,
+ * la última ubicación conocida solo si tiene menos de 2 minutos.
+ */
+suspend fun captureVisitFix(context: Context, nowMs: Long = System.currentTimeMillis()): LocationFix? {
+    if (!hasLocationPermission(context)) return null
+    return runCatching {
+        val client = LocationServices.getFusedLocationProviderClient(context)
+        val cancellation = CancellationTokenSource()
+        try {
+            val current = withTimeoutOrNull(VisitGpsTimeoutMs) {
+                awaitRawLocation(
+                    runCatching {
+                        client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, cancellation.token)
+                    }.getOrNull()
+                )
+            }?.takeIf { isValidMapCoordinate(it.latitude, it.longitude) }
+            if (current != null) return@runCatching current.toFix()
+            val last = awaitRawLocation(runCatching { client.lastLocation }.getOrNull())
+                ?.takeIf { isValidMapCoordinate(it.latitude, it.longitude) }
+                ?.takeIf { ubicacionReciente(it.time, nowMs) }
+            last?.toFix() ?: deviceLastKnownFix(context, nowMs)
+        } finally {
+            cancellation.cancel()
+        }
+    }.getOrNull()
+}
+
+private fun Location.toFix() = LocationFix(latitude, longitude, accuracy)
+
+private fun deviceLastKnownFix(context: Context, nowMs: Long): LocationFix? {
+    if (!hasLocationPermission(context)) return null
+    val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+    val providers = listOf(
+        LocationManager.GPS_PROVIDER,
+        LocationManager.NETWORK_PROVIDER,
+        LocationManager.PASSIVE_PROVIDER
+    )
+    val best = providers.mapNotNull { provider ->
+        runCatching { manager.getLastKnownLocation(provider) }.getOrNull()
+    }.filter { isValidMapCoordinate(it.latitude, it.longitude) && ubicacionReciente(it.time, nowMs) }
+        .maxByOrNull { it.time }
+    return best?.toFix()
 }
 
 /** GPS actual en alta precisión, con la exactitud en metros, para fijar la verificación. */

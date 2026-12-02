@@ -60,6 +60,18 @@ data class SellerCustomer(
     }
 }
 
+data class UltimaVisita(
+    val id: Long?,
+    val resultado: String,
+    val observaciones: String,
+    val latitud: Double?,
+    val longitud: Double?,
+    val precisionM: Double?,
+    val distanciaClienteM: Int?,
+    val enRangoGps: Boolean?,
+    val visitadoEn: String
+)
+
 data class PlanEntry(
     val id: Long,
     val proyectadoId: Long,
@@ -67,18 +79,38 @@ data class PlanEntry(
     val order: Int,
     val estimatedAmount: Double,
     val exception: Boolean,
-    val exceptionReason: String
+    val exceptionReason: String,
+    val customerName: String = "",
+    val customerAddress: String = "",
+    val customerPhone: String = "",
+    val customerLatitude: Double? = null,
+    val customerLongitude: Double? = null,
+    val visited: Boolean = false,
+    val lastVisit: UltimaVisita? = null,
+    val syncStatus: String? = null,
+    val syncError: String? = null,
+    val idempotencyKey: String? = null
 ) {
     companion object {
-        fun fromJson(json: JSONObject, planId: Long = 0) = PlanEntry(
-            id = json.optLong("id"),
-            proyectadoId = json.optLong("proyectado_id").takeIf { it > 0 } ?: planId,
-            customerId = json.optLong("cliente_id"),
-            order = json.optInt("orden"),
-            estimatedAmount = json.optDouble("importe_estimado"),
-            exception = json.optBoolean("es_excepcion"),
-            exceptionReason = if (json.isNull("motivo_excepcion")) "" else json.optString("motivo_excepcion")
-        )
+        fun fromJson(json: JSONObject, planId: Long = 0): PlanEntry {
+            val lastVisit = json.ultimaVisitaOrNull()
+            return PlanEntry(
+                id = json.optLong("id"),
+                proyectadoId = json.optLong("proyectado_id").takeIf { it > 0 } ?: planId,
+                customerId = json.optLong("cliente_id"),
+                order = json.optInt("orden"),
+                estimatedAmount = json.optDouble("importe_estimado"),
+                exception = json.optBoolean("es_excepcion"),
+                exceptionReason = if (json.isNull("motivo_excepcion")) "" else json.optString("motivo_excepcion"),
+                customerName = json.textOrEmpty("cliente_nombre"),
+                customerAddress = json.textOrEmpty("cliente_direccion"),
+                customerPhone = json.textOrEmpty("cliente_telefono"),
+                customerLatitude = json.numberOrNull("cliente_latitud"),
+                customerLongitude = json.numberOrNull("cliente_longitud"),
+                visited = json.optBoolean("visitado") || lastVisit != null,
+                lastVisit = lastVisit
+            )
+        }
     }
 }
 
@@ -313,4 +345,27 @@ private fun JSONObject.longOrNull(key: String): Long? {
 private fun JSONObject.intOrDefault(key: String, default: Int = 0): Int {
     val number = optionalNumber(key) ?: return default
     return number.toInt()
+}
+
+private fun JSONObject.intOrNull(key: String): Int? = numberOrNull(key)?.toInt()
+
+private fun JSONObject.boolOrNull(key: String): Boolean? {
+    if (!has(key) || isNull(key)) return null
+    return optBoolean(key)
+}
+
+private fun JSONObject.ultimaVisitaOrNull(): UltimaVisita? {
+    if (!has("ultima_visita") || isNull("ultima_visita")) return null
+    val visit = optJSONObject("ultima_visita") ?: return null
+    return UltimaVisita(
+        id = visit.longOrNull("id"),
+        resultado = visit.textOrEmpty("resultado"),
+        observaciones = visit.textOrEmpty("observaciones"),
+        latitud = visit.numberOrNull("latitud"),
+        longitud = visit.numberOrNull("longitud"),
+        precisionM = visit.numberOrNull("precision_m"),
+        distanciaClienteM = visit.intOrNull("distancia_cliente_m"),
+        enRangoGps = visit.boolOrNull("en_rango_gps"),
+        visitadoEn = visit.textOrEmpty("visitado_en")
+    )
 }
