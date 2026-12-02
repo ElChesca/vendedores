@@ -1,6 +1,7 @@
 package com.baboons.vendedorescalle
 
 import org.json.JSONObject
+import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -12,6 +13,11 @@ const val VisitGpsTimeoutMs = 10_000L
 const val VISIT_LAST_LOCATION_MAX_AGE_MS = 120_000L
 const val AVISO_SIN_PROYECTADO =
     "No tenés clientes proyectados para hoy. Podés armarlo acá o desde el ERP."
+
+const val AVISO_SIN_ZONA_ASIGNADA =
+    "Todavía no hay una zona asignada para este día. Cuando administración te asigne una, el recorrido va a aparecer acá."
+
+const val AVISO_PROYECTADO_OTRO_DIA = "No hay clientes proyectados para este día."
 
 private val zonaNegocio: ZoneId = ZoneId.of("America/Argentina/Buenos_Aires")
 private val horaFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
@@ -229,11 +235,84 @@ fun avisoVisitasSinEnviar(cantidad: Int): String = when {
     else -> "Hay $cantidad visitas que todavía no se enviaron. Si cerrás la jornada, el ERP las va a rechazar."
 }
 
-fun avisoProyectadoVacio(sinGuardar: Boolean): String = if (sinGuardar) {
-    AVISO_SIN_PROYECTADO
-} else {
-    "El proyectado de hoy no tiene clientes. Podés agregar una excepción o armarlo de nuevo."
+fun avisoProyectadoVacio(sinGuardar: Boolean, soloLectura: Boolean = false): String = when {
+    soloLectura -> AVISO_PROYECTADO_OTRO_DIA
+    sinGuardar -> AVISO_SIN_PROYECTADO
+    else -> "El proyectado de hoy no tiene clientes. Podés agregar una excepción o armarlo de nuevo."
 }
+
+private val fechaCortaProyectado: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM")
+
+private val nombresDiaProyectado = listOf(
+    "lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"
+)
+
+private val etiquetasDiaCorto = listOf("Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom")
+
+/** Lo que se puede hacer en Proyectado. Objetivos y jornada siguen en la pestaña Jornada. */
+data class ControlesProyectado(
+    val muestraArmar: Boolean,
+    val muestraGuardar: Boolean,
+    val muestraExcepcion: Boolean,
+    val permiteRegistrarVisita: Boolean
+)
+
+fun controlesProyectado(esHoy: Boolean) = ControlesProyectado(
+    muestraArmar = esHoy,
+    muestraGuardar = esHoy,
+    muestraExcepcion = esHoy,
+    permiteRegistrarVisita = esHoy
+)
+
+/** El '+' de nuevo potencial tapa Guardar en Proyectado. En el resto de las pestañas sigue. */
+fun muestraFabNuevoPotencial(enProyectado: Boolean): Boolean = !enProyectado
+
+fun lunesDe(fecha: LocalDate): LocalDate =
+    fecha.minusDays((fecha.dayOfWeek.value - 1).toLong())
+
+fun diasDeSemana(fecha: LocalDate): List<LocalDate> {
+    val lunes = lunesDe(fecha)
+    return (0..6).map { lunes.plusDays(it.toLong()) }
+}
+
+fun moverSemana(fecha: LocalDate, deltaSemanas: Int): LocalDate = fecha.plusWeeks(deltaSemanas.toLong())
+
+fun etiquetaDiaCorto(fecha: LocalDate): String = etiquetasDiaCorto[fecha.dayOfWeek.value - 1]
+
+fun tituloProyectado(fecha: LocalDate, hoy: LocalDate): String {
+    if (fecha == hoy) return "Proyectado del dia"
+    val nombre = nombresDiaProyectado[fecha.dayOfWeek.value - 1]
+    return "Proyectado del $nombre ${fecha.format(fechaCortaProyectado)}"
+}
+
+fun esRespuestaSinZona(status: Int?, error: String?): Boolean {
+    if (status != 409) return false
+    return error.orEmpty().contains("No hay zona asignada", ignoreCase = true)
+}
+
+fun totalClientesProyectado(json: JSONObject): Int {
+    val resumen = json.optJSONObject("resumen")
+    if (resumen != null && resumen.has("total") && !resumen.isNull("total")) {
+        return resumenDesdeJson(resumen).total
+    }
+    return extractArray(json, null, "items").length()
+}
+
+/** `null` si el GET falló y no hay un total para mostrar. 409 sin zona cuenta como 0. */
+fun conteoChipProyectado(status: Int?, error: String?, json: JSONObject?): Int? = when {
+    esRespuestaSinZona(status, error) -> 0
+    error != null || json == null -> null
+    else -> totalClientesProyectado(json)
+}
+
+/** La cola local de visitas es del día real. Un día que se está mirando no la mezcla. */
+fun itemsProyectadoVisibles(
+    fecha: LocalDate,
+    hoy: LocalDate,
+    items: List<PlanEntry>,
+    colaDelHoy: List<VisitaPendiente>
+): List<PlanEntry> =
+    if (fecha == hoy) aplicarCola(items, colaDelHoy) else items.sortedBy { it.order }
 
 /**
  * `optString` sobre un JSON null devuelve el texto "null". Acá eso no se muestra.

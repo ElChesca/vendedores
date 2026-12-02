@@ -81,7 +81,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
-import java.time.ZoneId
 import java.util.UUID
 
 private enum class SellerTab(val label: String, val icon: ImageVector) {
@@ -141,8 +140,11 @@ class MainActivity : ComponentActivity() {
         var messages by remember { mutableStateOf(listOf<DailyMessage>()) }
         var customers by remember { mutableStateOf(listOf<SellerCustomer>()) }
         var serverItems by remember { mutableStateOf(listOf<PlanEntry>()) }
+        var itemsHoy by remember { mutableStateOf(listOf<PlanEntry>()) }
         var proyectadoMeta by remember { mutableStateOf(ProyectadoDia.vacio("")) }
         var planError by remember { mutableStateOf<String?>(null) }
+        var avisoSinZona by remember { mutableStateOf(false) }
+        var cargandoProyectado by remember { mutableStateOf(false) }
         var planStamp by remember { mutableIntStateOf(0) }
         var colaVersion by remember { mutableIntStateOf(0) }
         var gpsDesdeProyectado by remember { mutableStateOf<Boolean?>(null) }
@@ -178,15 +180,27 @@ class MainActivity : ComponentActivity() {
         var submittedEstado by remember { mutableStateOf<String?>(null) }
         var submittedIdempotent by remember { mutableStateOf(false) }
         var pendingVerification by remember { mutableStateOf<PendingVerification?>(null) }
-        val today = remember { LocalDate.now().toString() }
-        val dayStart = remember(today) { LocalDate.parse(today).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() }
-        val dayEnd = remember(today) { LocalDate.parse(today).plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() }
+        // Día real del negocio. Jornada, visitas y el outbox usan esta fecha, no la que se mira en Proyectado.
+        val today = remember { LocalDate.now(ZONA_ARGENTINA).toString() }
+        val hoy = remember(today) { LocalDate.parse(today) }
+        var fechaSeleccionada by remember { mutableStateOf(hoy) }
+        var conteosSemana by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+        var semanaCargada by remember { mutableStateOf<LocalDate?>(null) }
+        val tokensPorFecha = remember { HashMap<String, Int>() }
+        val dayStart = remember(today) { hoy.atStartOfDay(ZONA_ARGENTINA).toInstant().toEpochMilli() }
+        val dayEnd = remember(today) { hoy.plusDays(1).atStartOfDay(ZONA_ARGENTINA).toInstant().toEpochMilli() }
         val db = remember { OfflineLocationDb(context) }
         val outbox = remember { VerificationOutbox(context) }
         val dailyVisits = remember { DailyVisitStore(context) }
         val visitaDb = remember { VisitaOutbox(context) }
         val visitasInFlight = remember { mutableSetOf<String>() }
-        val plan = remember(serverItems, colaVersion, today) { aplicarCola(serverItems, visitaDb.forDate(today)) }
+        val plan = remember(serverItems, colaVersion, hoy, fechaSeleccionada) {
+            itemsProyectadoVisibles(fechaSeleccionada, hoy, serverItems, visitaDb.forDate(today))
+        }
+        val planHoy = remember(itemsHoy, colaVersion, hoy) {
+            itemsProyectadoVisibles(hoy, hoy, itemsHoy, visitaDb.forDate(today))
+        }
+        val soloLectura = fechaSeleccionada != hoy
         val requiereGps = gpsDesdeProyectado ?: gpsDesdeConfig ?: true
         val visitasPendientes = remember(colaVersion, today) { visitaDb.pendingCount(today) }
         val verificationInFlight = remember { mutableSetOf<String>() }
@@ -486,30 +500,91 @@ class MainActivity : ComponentActivity() {
                     BaboonsApi.clientesProyectables(s, today) { cr ->
                         if (cr.error == null) customers = extractArray(cr.json, cr.array, "clientes").toObjectList().map { SellerCustomer.fromJson(it) }
                     }
-                    BaboonsApi.getProyectado(s, today) { pr ->
-                        if (session?.token != s.token) return@getProyectado
-                        if (pr.error != null) {
-                            planError = pr.error
-                            if (pr.status == 400 || pr.status == 404 || pr.status == 409) {
-                                serverItems = emptyList()
-                                proyectadoMeta = ProyectadoDia.vacio(today)
-                                gpsDesdeProyectado = null
-                                planStamp++
-                            }
-                            colaVersion++
-                        } else {
-                            val json = pr.json ?: JSONObject()
-                            val dia = proyectadoDesdeJson(json)
-                            proyectadoMeta = dia
-                            serverItems = dia.items
-                            planError = null
-                            gpsDesdeProyectado = flagGpsExplicito(json)
-                            planStamp++
-                            colaVersion++
-                        }
-                    }
                     BaboonsApi.tablero(s, today) { sr -> if (sr.error == null) summary = SellerSummary.fromJson(sr.json ?: JSONObject()) }
                 }
+            }
+        }
+        fun aplicarProyectado(iso: String, pr: ApiResult, actualizarLista: Boolean) {
+            val conteo = conteoChipProyectado(pr.status, pr.error, pr.json)
+            if (conteo != null) conteosSemana = conteosSemana + (iso to conteo)
+            val muestraLista = actualizarLista && fechaSeleccionada.toString() == iso
+            val esHoy = iso == today
+            if (!muestraLista && !esHoy) return
+            if (esRespuestaSinZona(pr.status, pr.error)) {
+                if (muestraLista) {
+                    cargandoProyectado = false
+                    planError = null
+                    avisoSinZona = true
+                    serverItems = emptyList()
+                    proyectadoMeta = ProyectadoDia.vacio(iso)
+                    planStamp++
+                }
+                if (esHoy) {
+                    itemsHoy = emptyList()
+                    gpsDesdeProyectado = null
+                }
+                return
+            }
+            if (pr.error != null) {
+                if (muestraLista) {
+                    cargandoProyectado = false
+                    avisoSinZona = false
+                    planError = pr.error
+                    if (pr.status == 400 || pr.status == 404 || pr.status == 409) {
+                        serverItems = emptyList()
+                        proyectadoMeta = ProyectadoDia.vacio(iso)
+                        planStamp++
+                    }
+                }
+                if (esHoy && (pr.status == 400 || pr.status == 404 || pr.status == 409)) {
+                    itemsHoy = emptyList()
+                    gpsDesdeProyectado = null
+                }
+                if (esHoy) colaVersion++
+                return
+            }
+            val json = pr.json ?: JSONObject()
+            val dia = proyectadoDesdeJson(json)
+            if (esHoy) {
+                itemsHoy = dia.items
+                gpsDesdeProyectado = flagGpsExplicito(json)
+                colaVersion++
+            }
+            if (muestraLista) {
+                cargandoProyectado = false
+                planError = null
+                avisoSinZona = false
+                proyectadoMeta = dia.copy(fecha = dia.fecha.ifBlank { iso })
+                serverItems = dia.items
+                planStamp++
+            }
+        }
+        fun pedirProyectado(s: SellerSession, iso: String, actualizaLista: Boolean) {
+            val token = (tokensPorFecha[iso] ?: 0) + 1
+            tokensPorFecha[iso] = token
+            if (actualizaLista && fechaSeleccionada.toString() == iso) {
+                if (proyectadoMeta.fecha != iso) {
+                    serverItems = emptyList()
+                    proyectadoMeta = ProyectadoDia.vacio(iso)
+                    planStamp++
+                }
+                planError = null
+                avisoSinZona = false
+                cargandoProyectado = true
+            }
+            BaboonsApi.getProyectado(s, iso) { pr ->
+                if (tokensPorFecha[iso] != token || session?.token != s.token) return@getProyectado
+                aplicarProyectado(iso, pr, actualizaLista && fechaSeleccionada.toString() == iso)
+            }
+        }
+        fun cargarDia(s: SellerSession, fecha: LocalDate) {
+            pedirProyectado(s, fecha.toString(), actualizaLista = true)
+        }
+        fun cargarSemana(s: SellerSession, fecha: LocalDate) {
+            val seleccionada = fecha.toString()
+            diasDeSemana(fecha).forEach { dia ->
+                val iso = dia.toString()
+                pedirProyectado(s, iso, actualizaLista = iso == seleccionada)
             }
         }
         fun cerrarJornadaAhora() {
@@ -520,6 +595,7 @@ class MainActivity : ComponentActivity() {
                     LocationTrackingService.stop(context)
                     notice = "Jornada cerrada"
                     loadDay(seller)
+                    cargarDia(seller, fechaSeleccionada)
                 }
             }
         }
@@ -553,11 +629,24 @@ class MainActivity : ComponentActivity() {
             if (actual == null) {
                 objetivos = null
                 objetivosError = false
+                semanaCargada = null
+                cargandoProyectado = false
+                avisoSinZona = false
                 return@LaunchedEffect
             }
             objetivosError = false
             objetivos = MisObjetivosCache.get(actual.businessId)
             loadDay(actual)
+        }
+        LaunchedEffect(session?.token, fechaSeleccionada) {
+            val actual = session ?: return@LaunchedEffect
+            val lunes = lunesDe(fechaSeleccionada)
+            if (semanaCargada != lunes) {
+                semanaCargada = lunes
+                cargarSemana(actual, fechaSeleccionada)
+            } else {
+                cargarDia(actual, fechaSeleccionada)
+            }
         }
         LaunchedEffect(verifyCustomer?.id) {
             val customer = verifyCustomer ?: return@LaunchedEffect
@@ -637,9 +726,10 @@ class MainActivity : ComponentActivity() {
                 }
             },
             floatingActionButton = {
-                // En Mapa se oculta para no superponerse con "Mi ubicación";
-                // el alta de potenciales sigue disponible en Jornada, Proyectado e Indicadores.
-                if (jornadaAbierta && tab != SellerTab.MAP && selectedCustomer == null && verifyCustomer == null) {
+                // En Proyectado tapa Guardar, + Excepción y actualizar.
+                if (jornadaAbierta && muestraFabNuevoPotencial(tab == SellerTab.PLAN) &&
+                    selectedCustomer == null && verifyCustomer == null
+                ) {
                     FloatingActionButton(onClick = { prospectDialog = true }, containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
                         Icon(Icons.Outlined.Add, contentDescription = "Nuevo potencial")
                     }
@@ -647,7 +737,7 @@ class MainActivity : ComponentActivity() {
             }
         ) { inset ->
             Column(Modifier.fillMaxSize().padding(inset)) {
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (busy || cargandoProyectado) LinearProgressIndicator(Modifier.fillMaxWidth())
                 error?.let { ErrorBanner(it, Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
                 val verifying = verifyCustomer
                 val customer = selectedCustomer
@@ -699,6 +789,7 @@ class MainActivity : ComponentActivity() {
                                         runCatching { LocationTrackingService.start(context) }
                                             .onFailure { error = "No se pudo iniciar el seguimiento: ${it.message.orEmpty()}" }
                                         loadDay(session!!)
+                                        cargarDia(session!!, fechaSeleccionada)
                                     }
                                 }
                             }
@@ -710,13 +801,13 @@ class MainActivity : ComponentActivity() {
                                     notice = "Respuesta enviada"
                                 }
                             }
-                        }, onRefresh = { loadDay(session!!) }, onClose = {
+                        }, onRefresh = { loadDay(session!!); cargarDia(session!!, fechaSeleccionada) }, onClose = {
                             val pendientes = visitaDb.pendingCount(today)
                             if (pendientes > 0) avisoCierre = pendientes else cerrarJornadaAhora()
                         })
                     SellerTab.MAP -> MapScreen(
                         routePoints,
-                        plan.map { it.comoCliente(customers) },
+                        planHoy.map { it.comoCliente(customers) },
                         onCustomer = ::openCustomer,
                         onVerify = { openVerify(it, fromDetail = false) }
                     )
@@ -730,9 +821,13 @@ class MainActivity : ComponentActivity() {
                         open = jornadaAbierta,
                         pending = pendingRequired,
                         busy = busy,
-                        objetivos = objetivos,
-                        objetivosError = objetivosError,
-                        onRetryObjetivos = { loadObjetivos(session!!) },
+                        fechaSeleccionada = fechaSeleccionada,
+                        hoy = hoy,
+                        conteosSemana = conteosSemana,
+                        soloLectura = soloLectura,
+                        avisoSinZona = avisoSinZona,
+                        cargando = cargandoProyectado,
+                        onElegirFecha = { fechaSeleccionada = it },
                         onVisit = { entry, result, notes, fix, key ->
                             val seller = session ?: return@PlanScreen
                             confirmarVisita(seller, entry, result, notes, fix, key)
@@ -742,11 +837,19 @@ class MainActivity : ComponentActivity() {
                         val items = JSONArray()
                         amounts.forEach { (customerId, amount) -> items.put(JSONObject().put("cliente_id", customerId).put("importe_estimado", amount)) }
                         BaboonsApi.saveProyectado(session!!, today, items) { result ->
-                            if (result.error != null) error = result.error else { notice = "Proyectado guardado"; loadDay(session!!) }
+                            if (result.error != null) error = result.error else {
+                                notice = "Proyectado guardado"
+                                loadDay(session!!)
+                                cargarDia(session!!, hoy)
+                            }
                         }
-                    }, onRefresh = { loadDay(session!!) }, onAddException = { customerId, reason ->
+                    }, onRefresh = { loadDay(session!!); cargarSemana(session!!, fechaSeleccionada) }, onAddException = { customerId, reason ->
                         BaboonsApi.agregarExcepcion(session!!, today, customerId, reason) { result ->
-                            if (result.error != null) error = result.error else { notice = "Excepcion agregada al proyectado"; loadDay(session!!) }
+                            if (result.error != null) error = result.error else {
+                                notice = "Excepcion agregada al proyectado"
+                                loadDay(session!!)
+                                cargarDia(session!!, hoy)
+                            }
                         }
                     }, onSearchCustomers = { query, callback ->
                         BaboonsApi.buscarClientes(session!!, query) { result ->
