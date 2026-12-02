@@ -19,6 +19,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,6 +28,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.baboons.vendedorescalle.MENSAJE_ERROR_OBJETIVOS
 import com.baboons.vendedorescalle.MisObjetivos
 import com.baboons.vendedorescalle.ObjetivoMes
 import com.baboons.vendedorescalle.formatMonthLabel
@@ -42,8 +44,14 @@ import com.baboons.vendedorescalle.ui.theme.semaforoColor
 fun MisObjetivosDelMes(
     mes: MisObjetivos?,
     expanded: Boolean = false,
+    avisoError: Boolean = false,
+    onRetry: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    if (avisoError && !muestraObjetivos(mes)) {
+        MisObjetivosNoCargados(onRetry, modifier)
+        return
+    }
     if (!muestraObjetivos(mes) || mes == null) return
     val stripe = semaforoColor(mes.semaforoGlobal)
     Card(
@@ -83,6 +91,36 @@ fun MisObjetivosDelMes(
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
                     ObjetivoFila(mes, objetivo, expanded)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MisObjetivosNoCargados(onRetry: (() -> Unit)?, modifier: Modifier) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                "Mis objetivos del mes",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                MENSAJE_ERROR_OBJETIVOS,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (onRetry != null) {
+                TextButton(onClick = onRetry, modifier = Modifier.align(Alignment.End)) {
+                    Text("Reintentar")
                 }
             }
         }

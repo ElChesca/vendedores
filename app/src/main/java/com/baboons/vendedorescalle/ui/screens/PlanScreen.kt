@@ -48,7 +48,8 @@ import androidx.compose.ui.unit.dp
 import com.baboons.vendedorescalle.MisObjetivos
 import com.baboons.vendedorescalle.PlanEntry
 import com.baboons.vendedorescalle.SellerCustomer
-import com.baboons.vendedorescalle.muestraObjetivos
+import com.baboons.vendedorescalle.TarjetaObjetivos
+import com.baboons.vendedorescalle.tarjetaObjetivos
 import com.baboons.vendedorescalle.ui.components.EmptyState
 import com.baboons.vendedorescalle.ui.components.MisObjetivosDelMes
 
@@ -60,6 +61,8 @@ fun PlanScreen(
     pending: Boolean,
     busy: Boolean,
     objetivos: MisObjetivos?,
+    objetivosError: Boolean = false,
+    onRetryObjetivos: () -> Unit = {},
     onVisit: (PlanEntry, String, String) -> Unit,
     onSave: (Map<Long, Double>) -> Unit,
     onRefresh: () -> Unit,
@@ -88,8 +91,8 @@ fun PlanScreen(
             modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
         )
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (muestraObjetivos(objetivos)) {
-                item { MisObjetivosDelMes(objetivos) }
+            if (tarjetaObjetivos(objetivos, objetivosError) != TarjetaObjetivos.OCULTA) {
+                item { MisObjetivosDelMes(objetivos, avisoError = objetivosError, onRetry = onRetryObjetivos) }
             }
             when {
                 !open -> item { EmptyState("Comenza la jornada", "Para armar el proyectado y registrar visitas tenes que iniciar la jornada.", Icons.Outlined.Schedule) }

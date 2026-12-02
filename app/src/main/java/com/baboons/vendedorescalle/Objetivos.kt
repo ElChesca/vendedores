@@ -112,6 +112,101 @@ data class MisObjetivos(
 /** El widget solo existe si hay al menos un objetivo. Una lista vacía no es un error. */
 fun muestraObjetivos(datos: MisObjetivos?): Boolean = datos != null && datos.objetivos.isNotEmpty()
 
+/** Aviso fijo de la tarjeta. El detalle (status, excepción) va a Logcat, no a la pantalla. */
+const val MENSAJE_ERROR_OBJETIVOS = "No se pudieron cargar los objetivos"
+
+/**
+ * Qué hacer con la respuesta de mis-objetivos.
+ * Un 200 con `objetivos` vacío no es error: la tarjeta no se muestra.
+ * Error HTTP, de red o de parseo sí: hay que mostrar el aviso y dejar reintentar.
+ */
+data class CargaMisObjetivos(
+    val datos: MisObjetivos?,
+    val avisoError: Boolean,
+    val recibidos: Int,
+    val parseados: Int,
+    val error: String?
+)
+
+enum class TarjetaObjetivos { DATOS, AVISO, OCULTA }
+
+/** Con datos se muestra la tarjeta de avance. Sin datos, el aviso solo si la carga falló. */
+fun tarjetaObjetivos(datos: MisObjetivos?, avisoError: Boolean): TarjetaObjetivos = when {
+    muestraObjetivos(datos) -> TarjetaObjetivos.DATOS
+    avisoError -> TarjetaObjetivos.AVISO
+    else -> TarjetaObjetivos.OCULTA
+}
+
+fun interpretarRespuestaObjetivos(
+    status: Int?,
+    error: String?,
+    cuerpo: JSONObject?,
+    parsear: (JSONObject) -> MisObjetivos = { MisObjetivos.fromJson(it) }
+): CargaMisObjetivos {
+    if (status == null || status !in 200..299 || !error.isNullOrBlank()) {
+        return CargaMisObjetivos(
+            datos = null,
+            avisoError = true,
+            recibidos = 0,
+            parseados = 0,
+            error = error?.takeIf { it.isNotBlank() } ?: "Error HTTP ${status ?: "-"}"
+        )
+    }
+    if (cuerpo == null) {
+        return CargaMisObjetivos(null, true, 0, 0, "Respuesta vacía")
+    }
+    val recibidos = cuerpo.optJSONArray("objetivos")?.length() ?: 0
+    val parsed = try {
+        parsear(cuerpo)
+    } catch (falla: Exception) {
+        return CargaMisObjetivos(
+            datos = null,
+            avisoError = true,
+            recibidos = recibidos,
+            parseados = 0,
+            error = falla.message?.takeIf { it.isNotBlank() } ?: "No se pudo parsear la respuesta"
+        )
+    }
+    return CargaMisObjetivos(
+        datos = parsed,
+        avisoError = false,
+        recibidos = recibidos,
+        parseados = parsed.objetivos.size,
+        error = null
+    )
+}
+
+fun rutaMisObjetivos(negocioId: Long, desde: String, hasta: String, vendedorId: Long): String {
+    val qDesde = URLEncoder.encode(desde, StandardCharsets.UTF_8.name())
+    val qHasta = URLEncoder.encode(hasta, StandardCharsets.UTF_8.name())
+    return "negocios/$negocioId/vendedores-calle/mis-objetivos?desde=$qDesde&hasta=$qHasta&vendedor_id=$vendedorId"
+}
+
+/** URL del GET, sin el JWT. El token viaja en el header y no tiene que aparecer en Logcat. */
+fun urlMisObjetivosSinToken(
+    base: String,
+    negocioId: Long,
+    desde: String,
+    hasta: String,
+    vendedorId: Long,
+    token: String?
+): String {
+    val url = base.trimEnd('/') + "/" + rutaMisObjetivos(negocioId, desde, hasta, vendedorId).trimStart('/')
+    return sinToken(url, token)
+}
+
+/** Saca el JWT de un texto de log. `replace` de String es literal, no regex. */
+fun sinToken(texto: String, token: String?): String {
+    if (token.isNullOrBlank()) return texto
+    return texto.replace(token, "")
+}
+
+fun lineaLogMisObjetivos(url: String, status: Int?, error: String?, recibidos: Int, parseados: Int): String {
+    val statusTxt = status?.toString() ?: "-"
+    val errorTxt = error?.takeIf { it.isNotBlank() } ?: "-"
+    return "mis-objetivos url=$url status=$statusTxt error=$errorTxt recibidos=$recibidos parseados=$parseados"
+}
+
 /**
  * Primer y último día del mes calendario en curso en Buenos Aires.
  * Hay que mandarlos siempre: sin ellos el ERP responde el período de hoy a hoy.
@@ -120,12 +215,6 @@ fun rangoMesCalendarioArgentina(hoy: LocalDate = LocalDate.now(ZONA_ARGENTINA)):
     val inicio = hoy.withDayOfMonth(1)
     val fin = hoy.withDayOfMonth(hoy.lengthOfMonth())
     return inicio.toString() to fin.toString()
-}
-
-fun rutaMisObjetivos(negocioId: Long, desde: String, hasta: String): String {
-    val qDesde = URLEncoder.encode(desde, StandardCharsets.UTF_8.name())
-    val qHasta = URLEncoder.encode(hasta, StandardCharsets.UTF_8.name())
-    return "negocios/$negocioId/vendedores-calle/mis-objetivos?desde=$qDesde&hasta=$qHasta"
 }
 
 /** Cache de proceso, una entrada por negocio. Se vacía al salir o al cambiar de negocio. */

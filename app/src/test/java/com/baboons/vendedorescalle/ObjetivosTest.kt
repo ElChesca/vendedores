@@ -293,8 +293,8 @@ class ObjetivosTest {
         assertEquals("2026-02-01" to "2026-02-28", rangoMesCalendarioArgentina(LocalDate.of(2026, 2, 15)))
         assertEquals("2028-02-01" to "2028-02-29", rangoMesCalendarioArgentina(LocalDate.of(2028, 2, 10)))
         assertEquals(
-            "negocios/4/vendedores-calle/mis-objetivos?desde=2026-12-01&hasta=2026-12-31",
-            rutaMisObjetivos(4, "2026-12-01", "2026-12-31")
+            "negocios/4/vendedores-calle/mis-objetivos?desde=2026-12-01&hasta=2026-12-31&vendedor_id=142",
+            rutaMisObjetivos(4, "2026-12-01", "2026-12-31", 142)
         )
 
         val uno = MisObjetivos.fromJson(JSONObject("""{"vendedor_id":1,"objetivos":[]}"""))
@@ -311,6 +311,78 @@ class ObjetivosTest {
         MisObjetivosCache.put(10, uno)
         MisObjetivosCache.onSession(null)
         assertNull(MisObjetivosCache.get(10))
+    }
+
+    @Test
+    fun errorDeCargaMuestraAvisoYEl200VacioNo() {
+        val token = "eyJhbGciOiJIUzI1NiJ9.secreto.vendedor"
+        val url = urlMisObjetivosSinToken(
+            "https://distri.baboons.com.ar/api/",
+            negocioId = 24,
+            desde = "2026-12-01",
+            hasta = "2026-12-31",
+            vendedorId = 142,
+            token = token
+        )
+        assertEquals(
+            "https://distri.baboons.com.ar/api/negocios/24/vendedores-calle/mis-objetivos?desde=2026-12-01&hasta=2026-12-31&vendedor_id=142",
+            url
+        )
+        assertFalse(url.contains(token))
+
+        val vacio = interpretarRespuestaObjetivos(200, null, JSONObject("""{"objetivos":[]}"""))
+        assertFalse(vacio.avisoError)
+        assertEquals(0, vacio.recibidos)
+        assertEquals(0, vacio.parseados)
+        assertEquals(TarjetaObjetivos.OCULTA, tarjetaObjetivos(vacio.datos, vacio.avisoError))
+        assertEquals(MENSAJE_ERROR_OBJETIVOS, "No se pudieron cargar los objetivos")
+
+        val http = interpretarRespuestaObjetivos(500, "Error HTTP 500", null)
+        assertTrue(http.avisoError)
+        assertNull(http.datos)
+        assertEquals(0, http.parseados)
+        assertEquals(TarjetaObjetivos.AVISO, tarjetaObjetivos(http.datos, http.avisoError))
+        val lineaHttp = sinToken(
+            lineaLogMisObjetivos(url, 500, "Error HTTP 500 token=$token", http.recibidos, http.parseados),
+            token
+        )
+        assertTrue(lineaHttp.contains("status=500"))
+        assertTrue(lineaHttp.contains("error=Error HTTP 500 token="))
+        assertTrue(lineaHttp.contains("recibidos=0"))
+        assertTrue(lineaHttp.contains("parseados=0"))
+        assertTrue(lineaHttp.contains("vendedor_id=142"))
+        assertFalse(lineaHttp.contains(token))
+
+        val red = interpretarRespuestaObjetivos(null, "No se pudo conectar con Baboons", null)
+        assertTrue(red.avisoError)
+        assertEquals("No se pudo conectar con Baboons", red.error)
+        assertEquals(TarjetaObjetivos.AVISO, tarjetaObjetivos(red.datos, red.avisoError))
+
+        val cuerpoVacio = interpretarRespuestaObjetivos(200, null, null)
+        assertTrue(cuerpoVacio.avisoError)
+        assertEquals("Respuesta vacía", cuerpoVacio.error)
+
+        val ok = interpretarRespuestaObjetivos(
+            200,
+            null,
+            JSONObject("""{"objetivos":[{"id":1,"titulo":"A"},{"id":2,"titulo":"B"},{"id":3,"titulo":"C"}]}""")
+        )
+        assertFalse(ok.avisoError)
+        assertEquals(3, ok.recibidos)
+        assertEquals(3, ok.parseados)
+        assertEquals(TarjetaObjetivos.DATOS, tarjetaObjetivos(ok.datos, avisoError = true))
+
+        val parseo = interpretarRespuestaObjetivos(
+            200,
+            null,
+            JSONObject("""{"objetivos":[{"id":1},{"id":2},{"id":3}]}""")
+        ) { throw IllegalStateException("json roto") }
+        assertTrue(parseo.avisoError)
+        assertNull(parseo.datos)
+        assertEquals(3, parseo.recibidos)
+        assertEquals(0, parseo.parseados)
+        assertEquals("json roto", parseo.error)
+        assertEquals(TarjetaObjetivos.AVISO, tarjetaObjetivos(parseo.datos, parseo.avisoError))
     }
 
     private fun diaHabilTexto(dias: Int): String =
