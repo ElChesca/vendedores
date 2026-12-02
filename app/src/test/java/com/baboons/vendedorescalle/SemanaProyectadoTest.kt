@@ -31,6 +31,19 @@ class SemanaProyectadoTest {
     }
 
     @Test
+    fun elChipMuestraLaFechaYElGlobitoNoSeConfundeConElDia() {
+        assertEquals("Mié 02/12", etiquetaChipDia(LocalDate.of(2026, 12, 2)))
+        assertEquals("Mié 09/12", etiquetaChipDia(LocalDate.of(2026, 12, 9)))
+        assertEquals("Lun 07/12", etiquetaChipDia(LocalDate.of(2026, 12, 7)))
+        assertEquals("Dom 06/12", etiquetaChipDia(LocalDate.of(2026, 12, 6)))
+        assertFalse(etiquetaChipDia(LocalDate.of(2026, 12, 9)).endsWith(" 5"))
+        assertEquals(EstiloBadgeDia.AZUL, estiloBadgeDia(5))
+        assertEquals(EstiloBadgeDia.AZUL, estiloBadgeDia(12))
+        assertEquals(EstiloBadgeDia.GRIS, estiloBadgeDia(0))
+        assertEquals(EstiloBadgeDia.OCULTO, estiloBadgeDia(null))
+    }
+
+    @Test
     fun elTituloDiceDelDiaSiEsHoyYLaFechaSiEsOtro() {
         assertEquals("Proyectado del dia", tituloProyectado(hoy, hoy))
         assertEquals("Proyectado del lunes 07/12", tituloProyectado(LocalDate.of(2026, 12, 7), hoy))
