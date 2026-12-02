@@ -61,8 +61,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.baboons.vendedorescalle.ui.components.BrandLogos
+
 import com.baboons.vendedorescalle.ui.components.ErrorBanner
 import com.baboons.vendedorescalle.ui.components.TestingEnvironmentBanner
 import com.baboons.vendedorescalle.ui.screens.CustomerDetailScreen
@@ -607,6 +609,13 @@ class MainActivity : ComponentActivity() {
                         }
                         Text(session!!.sellerName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
                         Text(session!!.businessName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            textoVersionApp(),
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Normal, lineHeight = 13.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            modifier = Modifier.padding(top = 1.dp)
+                        )
                     }
                 }
             },
