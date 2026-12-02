@@ -1,12 +1,14 @@
-
 package com.baboons.vendedorescalle.ui.screens
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,12 +23,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Route
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -36,95 +41,305 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.baboons.vendedorescalle.FiltroRecorrido
+import com.baboons.vendedorescalle.LocationFix
 import com.baboons.vendedorescalle.MisObjetivos
 import com.baboons.vendedorescalle.PlanEntry
+import com.baboons.vendedorescalle.PlanModo
+import com.baboons.vendedorescalle.ProyectadoDia
+import com.baboons.vendedorescalle.RESULTADOS_VISITA
 import com.baboons.vendedorescalle.SellerCustomer
 import com.baboons.vendedorescalle.TarjetaObjetivos
+import com.baboons.vendedorescalle.avisoProyectadoVacio
+import com.baboons.vendedorescalle.captureVisitFix
+import com.baboons.vendedorescalle.comoCliente
+import com.baboons.vendedorescalle.dialUrl
+import com.baboons.vendedorescalle.direccionVisible
+import com.baboons.vendedorescalle.etiquetaGps
+import com.baboons.vendedorescalle.etiquetaResultado
+import com.baboons.vendedorescalle.filtrarRecorrido
+import com.baboons.vendedorescalle.hasLocationPermission
+import com.baboons.vendedorescalle.horaVisita
+import com.baboons.vendedorescalle.isValidMapCoordinate
+import com.baboons.vendedorescalle.latitudVisible
+import com.baboons.vendedorescalle.longitudVisible
+import com.baboons.vendedorescalle.mapsUrl
+import com.baboons.vendedorescalle.nombreVisible
+import com.baboons.vendedorescalle.percentLabel
+import com.baboons.vendedorescalle.puedeConfirmarVisita
+import com.baboons.vendedorescalle.resumenVisible
 import com.baboons.vendedorescalle.tarjetaObjetivos
+import com.baboons.vendedorescalle.telefonoVisible
+import com.baboons.vendedorescalle.textoGpsVisita
 import com.baboons.vendedorescalle.ui.components.EmptyState
+import com.baboons.vendedorescalle.ui.components.ErrorBanner
 import com.baboons.vendedorescalle.ui.components.MisObjetivosDelMes
+import com.baboons.vendedorescalle.ui.components.StatusPill
+import com.baboons.vendedorescalle.ui.theme.LogicaAccent
+import com.baboons.vendedorescalle.ui.theme.SemaforoRojo
+import com.baboons.vendedorescalle.ui.theme.SemaforoVerde
+import com.baboons.vendedorescalle.whatsAppUrl
+import java.util.UUID
 
 @Composable
 fun PlanScreen(
     customers: List<SellerCustomer>,
     plan: List<PlanEntry>,
+    proyectado: ProyectadoDia,
+    planError: String?,
+    planStamp: Int,
+    requiereGps: Boolean,
     open: Boolean,
     pending: Boolean,
     busy: Boolean,
     objetivos: MisObjetivos?,
     objetivosError: Boolean = false,
     onRetryObjetivos: () -> Unit = {},
-    onVisit: (PlanEntry, String, String) -> Unit,
+    onVisit: (PlanEntry, String, String, LocationFix?, String) -> Unit,
+    onRetryVisit: (PlanEntry) -> Unit,
     onSave: (Map<Long, Double>) -> Unit,
     onRefresh: () -> Unit,
     onAddException: (Long, String) -> Unit,
     onSearchCustomers: (String, (List<SellerCustomer>) -> Unit) -> Unit,
     onOpenCustomer: (SellerCustomer) -> Unit,
-    onVerify: (SellerCustomer) -> Unit
+    onVerify: (SellerCustomer) -> Unit,
+    onRequestLocation: (onReady: () -> Unit) -> Unit = { it() },
+    onMessage: (String) -> Unit = {}
 ) {
+    val context = LocalContext.current
     val selected = remember { mutableStateMapOf<Long, Double>() }
+    var modo by remember { mutableStateOf(PlanModo.RECORRIDO) }
+    var modoElegido by remember { mutableStateOf(false) }
+    var filtro by remember { mutableStateOf(FiltroRecorrido.TODOS) }
     var visitTarget by remember { mutableStateOf<PlanEntry?>(null) }
-    var visitResult by remember { mutableStateOf("venta") }
+    var visitResult by remember { mutableStateOf("visitado") }
     var visitNotes by remember { mutableStateOf("") }
+    var visitKey by remember { mutableStateOf("") }
+    var gpsFix by remember { mutableStateOf<LocationFix?>(null) }
+    var buscandoGps by remember { mutableStateOf(false) }
+    var gpsToken by remember { mutableIntStateOf(0) }
     var exceptionDialog by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var searchResults by remember { mutableStateOf(listOf<SellerCustomer>()) }
     var chosenCustomer by remember { mutableStateOf<SellerCustomer?>(null) }
     var exceptionReason by remember { mutableStateOf("") }
+    val resumen = resumenVisible(proyectado.resumen, plan)
+    val recorrido = filtrarRecorrido(plan, filtro)
 
-    LaunchedEffect(plan) { selected.clear(); plan.forEach { selected[it.customerId] = it.estimatedAmount } }
+    LaunchedEffect(plan.isEmpty(), planError) {
+        if (!modoElegido) {
+            modo = if (plan.isEmpty() && planError == null) PlanModo.ARMAR else PlanModo.RECORRIDO
+        }
+    }
+    LaunchedEffect(planStamp) {
+        selected.clear()
+        plan.forEach { selected[it.customerId] = it.estimatedAmount }
+    }
+    LaunchedEffect(visitTarget?.customerId, gpsToken) {
+        val target = visitTarget ?: return@LaunchedEffect
+        gpsFix = null
+        if (!hasLocationPermission(context)) {
+            buscandoGps = false
+            return@LaunchedEffect
+        }
+        buscandoGps = true
+        val fix = captureVisitFix(context)
+        if (visitTarget?.customerId != target.customerId) return@LaunchedEffect
+        gpsFix = fix
+        buscandoGps = false
+    }
+
+    fun abrir(url: String) {
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: ActivityNotFoundException) {
+            onMessage("No hay una app para abrir ese enlace.")
+        }
+    }
+
+    fun abrirVisita(entry: PlanEntry) {
+        visitKey = UUID.randomUUID().toString()
+        visitResult = "visitado"
+        visitNotes = ""
+        gpsFix = null
+        visitTarget = entry
+    }
+
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         Text("Proyectado del dia", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
         Text(
-            "Clientes habilitados para tu zona y el dia de hoy",
+            if (modo == PlanModo.RECORRIDO) "Recorrido del proyectado guardado, en orden" else "Elegí los clientes de tu zona y el importe estimado",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
+            modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
         )
+        if (!planError.isNullOrBlank()) {
+            ErrorBanner(planError, Modifier.padding(bottom = 8.dp))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+            FilterChip(
+                selected = modo == PlanModo.RECORRIDO,
+                onClick = { modoElegido = true; modo = PlanModo.RECORRIDO },
+                label = { Text("Recorrido") }
+            )
+            FilterChip(
+                selected = modo == PlanModo.ARMAR,
+                onClick = { modoElegido = true; modo = PlanModo.ARMAR },
+                label = { Text("Armar") }
+            )
+        }
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (tarjetaObjetivos(objetivos, objetivosError) != TarjetaObjetivos.OCULTA) {
                 item { MisObjetivosDelMes(objetivos, avisoError = objetivosError, onRetry = onRetryObjetivos) }
             }
-            when {
-                !open -> item { EmptyState("Comenza la jornada", "Para armar el proyectado y registrar visitas tenes que iniciar la jornada.", Icons.Outlined.Schedule) }
-                pending -> item { EmptyState("Mensajes pendientes", "Primero lee y acepta los mensajes obligatorios en Jornada.", Icons.Outlined.Lock) }
-                customers.isEmpty() -> item { EmptyState("Sin clientes para hoy", "No hay clientes asignados. Podes agregar una excepcion o actualizar la lista.", Icons.Outlined.Group) }
-                else -> items(customers, key = { it.id }) { customer ->
-                    val amount = selected[customer.id]
-                    val planEntry = plan.firstOrNull { it.customerId == customer.id }
+            if (modo == PlanModo.RECORRIDO) {
+                item {
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(amount != null, { checked -> if (checked) selected[customer.id] = 0.0 else selected.remove(customer.id) })
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Column(Modifier.weight(1f)) {
-                                Text(customer.name, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
-                                Text(customer.address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    TextButton(onClick = { onOpenCustomer(customer) }) { Text("Ver ficha") }
-                                    TextButton(onClick = { onVerify(customer) }) { Text("Verificar datos") }
-                                    if (planEntry != null) {
-                                        TextButton(onClick = { visitTarget = planEntry }) { Text("Registrar visita") }
-                                    }
+                                Text(if (open) "Jornada activa" else "Jornada sin iniciar", fontWeight = FontWeight.SemiBold)
+                                if (!open) {
+                                    Text(
+                                        "Para registrar visitas, iniciá la jornada en la pestaña Jornada.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                } else if (pending) {
+                                    Text(
+                                        "Aceptá los mensajes obligatorios en Jornada para registrar visitas.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                } else if (requiereGps) {
+                                    Text(
+                                        "Cada visita pide GPS y la hora real del check-in.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                             }
-                            if (amount != null) {
-                                OutlinedTextField(
-                                    amount.takeIf { it > 0 }?.toString().orEmpty(),
-                                    { raw -> selected[customer.id] = raw.toDoubleOrNull() ?: 0.0 },
-                                    Modifier.width(110.dp),
-                                    label = { Text("Estimado") },
-                                    singleLine = true,
-                                    shape = MaterialTheme.shapes.small,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                            StatusPill(if (open) "En curso" else "Sin iniciar", active = open)
+                        }
+                    }
+                }
+                if (plan.isNotEmpty()) {
+                    item {
+                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    "${resumen.visitados} / ${resumen.total} visitados",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
                                 )
+                                LinearProgressIndicator(
+                                    progress = { (resumen.cumplimientoPct / 100.0).toFloat().coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth().height(8.dp),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    trackColor = MaterialTheme.colorScheme.surfaceVariant
+                                )
+                                Text(
+                                    "${resumen.cumplimientoPct.percentLabel()} de cumplimiento",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    item {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FiltroRecorrido.entries.forEach { option ->
+                                val count = when (option) {
+                                    FiltroRecorrido.TODOS -> plan.size
+                                    FiltroRecorrido.PENDIENTES -> plan.count { !it.visited }
+                                    FiltroRecorrido.VISITADOS -> plan.count { it.visited }
+                                }
+                                FilterChip(
+                                    selected = filtro == option,
+                                    onClick = { filtro = option },
+                                    label = { Text("${option.etiqueta} ($count)") }
+                                )
+                            }
+                        }
+                    }
+                }
+                when {
+                    !planError.isNullOrBlank() && plan.isEmpty() -> item {
+                        EmptyState("No se pudo cargar el proyectado", planError, Icons.Outlined.Route)
+                    }
+                    plan.isEmpty() -> item {
+                        Column {
+                            EmptyState(
+                                "Sin proyectado para hoy",
+                                avisoProyectadoVacio(proyectado.sinGuardar),
+                                Icons.Outlined.Route
+                            )
+                            OutlinedButton(
+                                onClick = { modoElegido = true; modo = PlanModo.ARMAR },
+                                modifier = Modifier.fillMaxWidth().height(48.dp),
+                                shape = MaterialTheme.shapes.medium
+                            ) { Text("Armar proyectado") }
+                        }
+                    }
+                    recorrido.isEmpty() -> item {
+                        EmptyState("Nada en este filtro", "Probá con Todos para ver el recorrido completo.", Icons.Outlined.Group)
+                    }
+                    else -> items(recorrido, key = { it.customerId }) { entry ->
+                        RecorridoCard(
+                            entry = entry,
+                            customers = customers,
+                            registrarHabilitado = open && !pending,
+                            onOpen = { abrir(it) },
+                            onOpenCustomer = onOpenCustomer,
+                            onVerify = onVerify,
+                            onVisit = { abrirVisita(entry) },
+                            onRetry = { onRetryVisit(entry) }
+                        )
+                    }
+                }
+            } else {
+                when {
+                    !open -> item { EmptyState("Comenza la jornada", "Para armar el proyectado y registrar visitas tenes que iniciar la jornada.", Icons.Outlined.Schedule) }
+                    pending -> item { EmptyState("Mensajes pendientes", "Primero lee y acepta los mensajes obligatorios en Jornada.", Icons.Outlined.Lock) }
+                    customers.isEmpty() -> item { EmptyState("Sin clientes para hoy", "No hay clientes asignados. Podes agregar una excepcion o actualizar la lista.", Icons.Outlined.Group) }
+                    else -> items(customers, key = { it.id }) { customer ->
+                        val amount = selected[customer.id]
+                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(amount != null, { checked -> if (checked) selected[customer.id] = 0.0 else selected.remove(customer.id) })
+                                Column(Modifier.weight(1f)) {
+                                    Text(customer.name, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+                                    Text(customer.address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        TextButton(onClick = { onOpenCustomer(customer) }) { Text("Ver ficha") }
+                                        TextButton(onClick = { onVerify(customer) }) { Text("Verificar datos") }
+                                    }
+                                }
+                                if (amount != null) {
+                                    OutlinedTextField(
+                                        amount.takeIf { it > 0 }?.toString().orEmpty(),
+                                        { raw -> selected[customer.id] = raw.toDoubleOrNull() ?: 0.0 },
+                                        Modifier.width(110.dp),
+                                        label = { Text("Estimado") },
+                                        singleLine = true,
+                                        shape = MaterialTheme.shapes.small,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                                    )
+                                }
                             }
                         }
                     }
@@ -149,6 +364,7 @@ fun PlanScreen(
             ) { Text("Guardar (${selected.size})") }
         }
     }
+
     if (exceptionDialog) {
         AlertDialog(
             onDismissRequest = { exceptionDialog = false },
@@ -198,22 +414,129 @@ fun PlanScreen(
             dismissButton = { TextButton(onClick = { exceptionDialog = false }) { Text("Cancelar") } }
         )
     }
+
     visitTarget?.let { entry ->
+        val permiso = hasLocationPermission(context)
+        val gpsTexto = textoGpsVisita(gpsFix?.accuracyMeters, buscandoGps, permiso, requiereGps)
+        val puede = visitKey.isNotBlank() && puedeConfirmarVisita(requiereGps, gpsFix != null) && (!requiereGps || !buscandoGps)
         AlertDialog(
             onDismissRequest = { visitTarget = null },
-            title = { Text("Resultado de la visita") },
+            title = { Text("Registrar visita") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("venta" to "Hubo venta", "sin_venta" to "Visitado, sin venta", "no_encontrado" to "No se pudo visitar").forEach { (value, label) ->
+                Column(
+                    Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(entry.nombreVisible(customers), fontWeight = FontWeight.SemiBold)
+                    Text(
+                        gpsTexto,
+                        color = if (gpsFix != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    if (!permiso) {
+                        TextButton(onClick = { onRequestLocation { gpsToken++ } }) { Text("Habilitar ubicación") }
+                    } else if (gpsFix == null && !buscandoGps) {
+                        TextButton(onClick = { gpsToken++ }) { Text("Reintentar GPS") }
+                    }
+                    RESULTADOS_VISITA.forEach { (value, label) ->
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { visitResult = value }) {
-                            RadioButton(selected = visitResult == value, onClick = { visitResult = value }); Text(label)
+                            RadioButton(selected = visitResult == value, onClick = { visitResult = value })
+                            Text(label)
                         }
                     }
-                    OutlinedTextField(visitNotes, { visitNotes = it }, label = { Text("Observaciones") }, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small)
+                    OutlinedTextField(
+                        visitNotes,
+                        { if (it.length <= 2000) visitNotes = it },
+                        label = { Text("Observaciones (opcional)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.small
+                    )
                 }
             },
-            confirmButton = { Button(onClick = { onVisit(entry, visitResult, visitNotes); visitTarget = null; visitNotes = "" }) { Text("Guardar visita") } },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val key = visitKey.ifBlank { UUID.randomUUID().toString().also { visitKey = it } }
+                        onVisit(entry, visitResult, visitNotes.trim(), gpsFix, key)
+                        visitTarget = null
+                    },
+                    enabled = puede
+                ) { Text("Confirmar visita") }
+            },
             dismissButton = { TextButton(onClick = { visitTarget = null }) { Text("Cancelar") } }
         )
+    }
+}
+
+@Composable
+private fun RecorridoCard(
+    entry: PlanEntry,
+    customers: List<SellerCustomer>,
+    registrarHabilitado: Boolean,
+    onOpen: (String) -> Unit,
+    onOpenCustomer: (SellerCustomer) -> Unit,
+    onVerify: (SellerCustomer) -> Unit,
+    onVisit: () -> Unit,
+    onRetry: () -> Unit
+) {
+    val cliente = entry.comoCliente(customers)
+    val phone = entry.telefonoVisible(customers)
+    val latitude = entry.latitudVisible(customers)
+    val longitude = entry.longitudVisible(customers)
+    val border = when {
+        entry.syncStatus == "FAILED" -> SemaforoRojo
+        entry.visited -> SemaforoVerde
+        else -> LogicaAccent
+    }
+    Card(
+        border = BorderStroke(1.5.dp, border),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("${entry.order + 1}. ${entry.nombreVisible(customers)}", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                if (entry.exception) StatusPill("Excepción", active = false)
+            }
+            val address = entry.direccionVisible(customers)
+            if (address.isNotBlank()) {
+                Text(address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (phone.isNotBlank()) {
+                Text(phone, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                StatusPill(if (entry.visited) "Visitado" else "Pendiente", active = entry.visited)
+                if (entry.syncStatus == "PENDING") StatusPill("Por enviar", active = false)
+                val hora = entry.lastVisit?.visitadoEn?.let { horaVisita(it) }.orEmpty()
+                if (entry.visited && hora.isNotBlank()) StatusPill(hora, active = true)
+                val resultado = entry.lastVisit?.resultado.orEmpty()
+                if (entry.visited && resultado.isNotBlank()) StatusPill(etiquetaResultado(resultado), active = true)
+                if (entry.visited && entry.syncStatus != "PENDING") {
+                    etiquetaGps(entry.lastVisit?.enRangoGps)?.let { StatusPill(it, active = entry.lastVisit?.enRangoGps == true) }
+                }
+            }
+            val notas = entry.lastVisit?.observaciones.orEmpty()
+            if (entry.visited && notas.isNotBlank()) {
+                Text(notas, style = MaterialTheme.typography.bodySmall)
+            }
+            if (entry.syncStatus == "FAILED" && !entry.syncError.isNullOrBlank()) {
+                Text(entry.syncError.orEmpty(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                dialUrl(phone)?.let { url -> TextButton(onClick = { onOpen(url) }) { Text("Llamar") } }
+                whatsAppUrl(phone)?.let { url -> TextButton(onClick = { onOpen(url) }) { Text("WhatsApp") } }
+                if (latitude != null && longitude != null && isValidMapCoordinate(latitude, longitude)) {
+                    TextButton(onClick = { onOpen(mapsUrl(latitude, longitude)) }) { Text("Maps") }
+                }
+                TextButton(onClick = { onOpenCustomer(cliente) }) { Text("Ver ficha") }
+                TextButton(onClick = { onVerify(cliente) }) { Text("Verificar datos") }
+                if (!entry.visited && entry.syncStatus != "FAILED") {
+                    TextButton(onClick = onVisit, enabled = registrarHabilitado && entry.syncStatus != "PENDING") { Text("Registrar visita") }
+                }
+                if (entry.syncStatus == "FAILED") {
+                    TextButton(onClick = onRetry, enabled = registrarHabilitado) { Text("Reintentar") }
+                }
+            }
+        }
     }
 }

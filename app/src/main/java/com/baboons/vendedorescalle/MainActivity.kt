@@ -2,7 +2,13 @@ package com.baboons.vendedorescalle
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -39,8 +45,11 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -82,6 +91,7 @@ private enum class SellerTab(val label: String, val icon: ImageVector) {
 
 class MainActivity : ComponentActivity() {
     private var afterLocationPermission: (() -> Unit)? = null
+    private var onForeground: (() -> Unit)? = null
     private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         afterLocationPermission?.invoke()
         afterLocationPermission = null
@@ -100,6 +110,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         AppDistributionUpdates.checkIfNeeded(this)
+        onForeground?.invoke()
     }
 
     private fun withLocationPermission(action: () -> Unit) {
@@ -127,7 +138,14 @@ class MainActivity : ComponentActivity() {
         var zona by remember { mutableStateOf("") }
         var messages by remember { mutableStateOf(listOf<DailyMessage>()) }
         var customers by remember { mutableStateOf(listOf<SellerCustomer>()) }
-        var plan by remember { mutableStateOf(listOf<PlanEntry>()) }
+        var serverItems by remember { mutableStateOf(listOf<PlanEntry>()) }
+        var proyectadoMeta by remember { mutableStateOf(ProyectadoDia.vacio("")) }
+        var planError by remember { mutableStateOf<String?>(null) }
+        var planStamp by remember { mutableIntStateOf(0) }
+        var colaVersion by remember { mutableIntStateOf(0) }
+        var gpsDesdeProyectado by remember { mutableStateOf<Boolean?>(null) }
+        var gpsDesdeConfig by remember { mutableStateOf<Boolean?>(null) }
+        var avisoCierre by remember { mutableStateOf<Int?>(null) }
         var summary by remember { mutableStateOf<SellerSummary?>(null) }
         var objetivos by remember { mutableStateOf<MisObjetivos?>(null) }
         var objetivosError by remember { mutableStateOf(false) }
@@ -164,6 +182,11 @@ class MainActivity : ComponentActivity() {
         val db = remember { OfflineLocationDb(context) }
         val outbox = remember { VerificationOutbox(context) }
         val dailyVisits = remember { DailyVisitStore(context) }
+        val visitaDb = remember { VisitaOutbox(context) }
+        val visitasInFlight = remember { mutableSetOf<String>() }
+        val plan = remember(serverItems, colaVersion, today) { aplicarCola(serverItems, visitaDb.forDate(today)) }
+        val requiereGps = gpsDesdeProyectado ?: gpsDesdeConfig ?: true
+        val visitasPendientes = remember(colaVersion, today) { visitaDb.pendingCount(today) }
         val verificationInFlight = remember { mutableSetOf<String>() }
         val scope = rememberCoroutineScope()
         var routePoints by remember { mutableStateOf(db.allPoints(dayStart, dayEnd)) }
@@ -225,6 +248,85 @@ class MainActivity : ComponentActivity() {
         }
         fun flushPending(seller: SellerSession) {
             outbox.all().forEach { pending -> sendVerification(seller, pending) }
+        }
+        fun enviarVisita(seller: SellerSession, row: VisitaPendiente, avisarRed: Boolean) {
+            val key = row.idempotencyKey
+            if (key.isBlank() || !visitasInFlight.add(key)) return
+            BaboonsApi.registrarVisita(seller, row.toPayload()) { response ->
+                visitasInFlight.remove(key)
+                if (session?.token != seller.token) return@registrarVisita
+                when (clasificarEnvioVisita(response.status)) {
+                    VisitaEnvioResultado.SINCRONIZADA -> {
+                        val registrada = visitaRegistradaDesde(response.json)
+                        visitaDb.markSynced(key, registrada.distanciaClienteM, registrada.enRangoGps)
+                        registrada.id?.let { dailyVisits.remember(row.fecha, row.clienteId, it) }
+                        colaVersion++
+                        if (avisarRed) notice = "Visita enviada"
+                    }
+                    VisitaEnvioResultado.DEFINITIVA -> {
+                        val message = response.error ?: "No se pudo registrar la visita"
+                        visitaDb.markFailed(key, message)
+                        colaVersion++
+                        error = message
+                    }
+                    VisitaEnvioResultado.REINTENTAR -> {
+                        visitaDb.bumpRetry(key)
+                        if (avisarRed) {
+                            notice = if (response.status == null) {
+                                "Sin conexión. La visita quedó guardada y se envía cuando vuelva la señal."
+                            } else {
+                                "La visita quedó guardada y se reintenta al actualizar o cuando vuelva la señal."
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        fun flushVisitas(seller: SellerSession) {
+            visitaDb.pending().forEach { row -> enviarVisita(seller, row, avisarRed = false) }
+        }
+        fun confirmarVisita(seller: SellerSession, entry: PlanEntry, result: String, notes: String, fix: LocationFix?, key: String) {
+            val payloadFix = fix?.takeIf { isValidMapCoordinate(it.latitude, it.longitude) }
+            if (!puedeConfirmarVisita(requiereGps, payloadFix != null)) {
+                error = "Ubicación GPS requerida para registrar la visita."
+                return
+            }
+            val row = VisitaPendiente(
+                idempotencyKey = claveVisita(key),
+                negocioId = seller.businessId,
+                fecha = today,
+                proyectadoId = entry.proyectadoId.takeIf { it > 0 } ?: proyectadoMeta.proyectadoId,
+                clienteId = entry.customerId,
+                clienteNombre = entry.nombreVisible(customers),
+                resultado = resultadoParaErp(result),
+                observaciones = notes.trim().take(2000),
+                latitud = payloadFix?.latitude,
+                longitud = payloadFix?.longitude,
+                precisionM = payloadFix?.accuracyMeters?.toDouble()?.takeIf { it.isFinite() && it >= 0.0 },
+                visitadoEn = visitadoEnIso(),
+                syncStatus = VisitaSyncStatus.PENDING,
+                errorMsg = null,
+                reintentos = 0,
+                distanciaM = null,
+                enRangoGps = null,
+                createdAtMs = System.currentTimeMillis(),
+                nextAttemptMs = 0L
+            )
+            if (runCatching { visitaDb.enqueue(row) }.isFailure) {
+                error = "No se pudo guardar la visita en el teléfono."
+                return
+            }
+            colaVersion++
+            notice = "Visita guardada"
+            enviarVisita(seller, row, avisarRed = true)
+        }
+        fun reintentarVisita(entry: PlanEntry) {
+            val seller = session ?: return
+            val key = entry.idempotencyKey ?: visitaDb.latest(today, entry.customerId)?.idempotencyKey ?: return
+            visitaDb.markPending(key)
+            val row = visitaDb.get(key) ?: return
+            colaVersion++
+            enviarVisita(seller, row, avisarRed = true)
         }
         fun openVerify(customer: SellerCustomer, fromDetail: Boolean) {
             val pending = outbox.get(customer.id)
@@ -362,8 +464,13 @@ class MainActivity : ComponentActivity() {
         }
         fun loadDay(s: SellerSession) {
             flushPending(s)
+            flushVisitas(s)
             loadObjetivos(s)
             busy = true
+            BaboonsApi.getProyectadoConfig(s) { config ->
+                if (session?.token != s.token) return@getProyectadoConfig
+                if (config.error == null && config.json != null) gpsDesdeConfig = flagGpsExplicito(config.json)
+            }
             BaboonsApi.jornada(s, today) { result ->
                 busy = false
                 if (result.error != null) { error = result.error; return@jornada }
@@ -371,24 +478,74 @@ class MainActivity : ComponentActivity() {
                 val j = data.optJSONObject("jornada") ?: data
                 val state = j.optString("estado").lowercase()
                 jornadaAbierta = j.optBoolean("abierta") || j.optBoolean("iniciada") || state in setOf("abierta", "iniciada", "activa")
-                zona = data.optJSONObject("zona")?.optString("nombre")?.takeIf { it.isNotBlank() }
-                    ?: data.optString("zona_nombre")
+                zona = zonaVisible(data)
                 BaboonsApi.mensajes(s, today) { mr ->
                     if (mr.error == null) messages = extractArray(mr.json, mr.array, "mensajes").toObjectList().map { DailyMessage.fromJson(it) }
                     BaboonsApi.clientesProyectables(s, today) { cr ->
                         if (cr.error == null) customers = extractArray(cr.json, cr.array, "clientes").toObjectList().map { SellerCustomer.fromJson(it) }
                     }
                     BaboonsApi.getProyectado(s, today) { pr ->
-                        if (pr.error == null) {
-                            val planId = pr.json?.optLong("proyectado_id") ?: 0L
-                            plan = extractArray(pr.json, pr.array, "items").toObjectList().map { PlanEntry.fromJson(it, planId) }
+                        if (session?.token != s.token) return@getProyectado
+                        if (pr.error != null) {
+                            planError = pr.error
+                            if (pr.status == 400 || pr.status == 404 || pr.status == 409) {
+                                serverItems = emptyList()
+                                proyectadoMeta = ProyectadoDia.vacio(today)
+                                gpsDesdeProyectado = null
+                                planStamp++
+                            }
+                            colaVersion++
+                        } else {
+                            val json = pr.json ?: JSONObject()
+                            val dia = proyectadoDesdeJson(json)
+                            proyectadoMeta = dia
+                            serverItems = dia.items
+                            planError = null
+                            gpsDesdeProyectado = flagGpsExplicito(json)
+                            planStamp++
+                            colaVersion++
                         }
                     }
                     BaboonsApi.tablero(s, today) { sr -> if (sr.error == null) summary = SellerSummary.fromJson(sr.json ?: JSONObject()) }
                 }
             }
         }
+        fun cerrarJornadaAhora() {
+            val seller = session ?: return
+            BaboonsApi.cerrarJornada(seller, today) { result ->
+                if (result.error != null) error = result.error else {
+                    jornadaAbierta = false
+                    LocationTrackingService.stop(context)
+                    notice = "Jornada cerrada"
+                    loadDay(seller)
+                }
+            }
+        }
         LaunchedEffect(notice) { notice?.let { snackbarHostState.showSnackbar(it); notice = null } }
+        SideEffect {
+            onForeground = {
+                val current = session
+                if (current != null) {
+                    flushPending(current)
+                    flushVisitas(current)
+                }
+            }
+        }
+        DisposableEffect(Unit) {
+            val manager = context.getSystemService(ConnectivityManager::class.java)
+            val handler = Handler(Looper.getMainLooper())
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    handler.post { onForeground?.invoke() }
+                }
+            }
+            val request = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
+            if (manager != null) runCatching { manager.registerNetworkCallback(request, callback) }
+            onDispose {
+                onForeground = null
+                if (manager != null) runCatching { manager.unregisterNetworkCallback(callback) }
+            }
+        }
         LaunchedEffect(session?.businessId, session?.token) {
             val actual = session
             if (actual == null) {
@@ -516,7 +673,7 @@ class MainActivity : ComponentActivity() {
                         onVerify = { openVerify(customer, fromDetail = true) }
                     )
                 } else when (tab) {
-                    SellerTab.TODAY -> TodayScreen(session!!, today, zona, jornadaAbierta, messages, pendingRequired, busy, objetivos,
+                    SellerTab.TODAY -> TodayScreen(session!!, today, zona, jornadaAbierta, messages, pendingRequired, busy, visitasPendientes, objetivos,
                         objetivosError = objetivosError,
                         onRetryObjetivos = { loadObjetivos(session!!) },
                         onStart = { withLocationPermission {
@@ -545,33 +702,34 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }, onRefresh = { loadDay(session!!) }, onClose = {
-                            BaboonsApi.cerrarJornada(session!!, today) { result ->
-                                if (result.error != null) error = result.error else {
-                                    jornadaAbierta = false
-                                    LocationTrackingService.stop(context)
-                                    notice = "Jornada cerrada"
-                                    loadDay(session!!)
-                                }
-                            }
+                            val pendientes = visitaDb.pendingCount(today)
+                            if (pendientes > 0) avisoCierre = pendientes else cerrarJornadaAhora()
                         })
                     SellerTab.MAP -> MapScreen(
                         routePoints,
-                        customers.filter { customer -> plan.any { it.customerId == customer.id } },
+                        plan.map { it.comoCliente(customers) },
                         onCustomer = ::openCustomer,
                         onVerify = { openVerify(it, fromDetail = false) }
                     )
-                    SellerTab.PLAN -> PlanScreen(customers, plan, jornadaAbierta, pendingRequired, busy, objetivos,
+                    SellerTab.PLAN -> PlanScreen(
+                        customers = customers,
+                        plan = plan,
+                        proyectado = proyectadoMeta,
+                        planError = planError,
+                        planStamp = planStamp,
+                        requiereGps = requiereGps,
+                        open = jornadaAbierta,
+                        pending = pendingRequired,
+                        busy = busy,
+                        objetivos = objetivos,
                         objetivosError = objetivosError,
                         onRetryObjetivos = { loadObjetivos(session!!) },
-                        onVisit = { entry, result, notes ->
-                        BaboonsApi.registrarVisita(session!!, today, entry.proyectadoId, entry.customerId, result, notes, UUID.randomUUID().toString()) { response ->
-                            if (response.error != null) error = response.error else {
-                                response.json?.optLong("id")?.takeIf { it > 0 }?.let { dailyVisits.remember(today, entry.customerId, it) }
-                                notice = "Visita registrada"
-                                loadDay(session!!)
-                            }
-                        }
-                    }, onSave = { amounts ->
+                        onVisit = { entry, result, notes, fix, key ->
+                            val seller = session ?: return@PlanScreen
+                            confirmarVisita(seller, entry, result, notes, fix, key)
+                        },
+                        onRetryVisit = { reintentarVisita(it) },
+                        onSave = { amounts ->
                         val items = JSONArray()
                         amounts.forEach { (customerId, amount) -> items.put(JSONObject().put("cliente_id", customerId).put("importe_estimado", amount)) }
                         BaboonsApi.saveProyectado(session!!, today, items) { result ->
@@ -586,7 +744,9 @@ class MainActivity : ComponentActivity() {
                             val list = extractArray(result.json, result.array, "clientes").toObjectList().map { SellerCustomer.fromJson(it) }
                             callback(list)
                         }
-                    }, onOpenCustomer = ::openCustomer, onVerify = { openVerify(it, fromDetail = false) })
+                    }, onOpenCustomer = ::openCustomer, onVerify = { openVerify(it, fromDetail = false) },
+                        onRequestLocation = { ready -> withLocationPermission { ready() } },
+                        onMessage = { notice = it })
                     SellerTab.STATS -> StatsScreen(
                         summary,
                         objetivos,
@@ -600,6 +760,20 @@ class MainActivity : ComponentActivity() {
                     })
                 }
             }
+        }
+        avisoCierre?.let { cantidad ->
+            AlertDialog(
+                onDismissRequest = { avisoCierre = null },
+                title = { Text("Visitas sin enviar") },
+                text = { Text(avisoVisitasSinEnviar(cantidad)) },
+                confirmButton = { TextButton(onClick = { avisoCierre = null }) { Text("Volver") } },
+                dismissButton = {
+                    TextButton(onClick = {
+                        avisoCierre = null
+                        cerrarJornadaAhora()
+                    }) { Text("Cerrar igual") }
+                }
+            )
         }
         if (prospectDialog) AlertDialog(
             onDismissRequest = { prospectDialog = false },

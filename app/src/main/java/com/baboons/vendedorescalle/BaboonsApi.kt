@@ -50,6 +50,9 @@ object BaboonsApi {
     fun getProyectado(session: SellerSession, date: String, callback: (ApiResult) -> Unit) =
         request("GET", biz(session, "vendedores-calle/proyectado?fecha=${encode(date)}"), session, null, callback)
 
+    fun getProyectadoConfig(session: SellerSession, callback: (ApiResult) -> Unit) =
+        request("GET", biz(session, "vendedores-calle/proyectado/config"), session, null, callback)
+
     fun saveProyectado(session: SellerSession, date: String, items: JSONArray, callback: (ApiResult) -> Unit) =
         request("PUT", biz(session, "vendedores-calle/proyectado"), session,
             JSONObject().put("fecha", date).put("items", items), callback)
@@ -60,11 +63,8 @@ object BaboonsApi {
         JSONObject().put("fecha", date).put("cliente_id", customerId).put("motivo", reason), callback
     )
 
-    fun registrarVisita(session: SellerSession, date: String, planId: Long, customerId: Long,
-                        result: String, notes: String, idempotencyKey: String, callback: (ApiResult) -> Unit) = request(
-        "POST", biz(session, "vendedores-calle/visitas"), session,
-        JSONObject().put("fecha", date).put("proyectado_id", planId).put("cliente_id", customerId)
-            .put("resultado", result).put("observaciones", notes).put("idempotency_key", idempotencyKey), callback
+    fun registrarVisita(session: SellerSession, payload: VisitaPayload, callback: (ApiResult) -> Unit) = request(
+        "POST", biz(session, "vendedores-calle/visitas"), session, payload.toJson(), callback
     )
 
     fun crearProspecto(session: SellerSession, body: JSONObject, callback: (ApiResult) -> Unit) =
