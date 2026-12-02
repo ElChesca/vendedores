@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -24,6 +25,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Refresh
@@ -37,6 +40,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -58,16 +62,20 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.baboons.vendedorescalle.AVISO_SIN_ZONA_ASIGNADA
 import com.baboons.vendedorescalle.FiltroRecorrido
 import com.baboons.vendedorescalle.LocationFix
-import com.baboons.vendedorescalle.MisObjetivos
 import com.baboons.vendedorescalle.PlanEntry
 import com.baboons.vendedorescalle.PlanModo
 import com.baboons.vendedorescalle.ProyectadoDia
 import com.baboons.vendedorescalle.RESULTADOS_VISITA
 import com.baboons.vendedorescalle.SellerCustomer
-import com.baboons.vendedorescalle.TarjetaObjetivos
 import com.baboons.vendedorescalle.avisoProyectadoVacio
+import com.baboons.vendedorescalle.controlesProyectado
+import com.baboons.vendedorescalle.diasDeSemana
+import com.baboons.vendedorescalle.etiquetaDiaCorto
+import com.baboons.vendedorescalle.moverSemana
+import com.baboons.vendedorescalle.tituloProyectado
 import com.baboons.vendedorescalle.captureVisitFix
 import com.baboons.vendedorescalle.comoCliente
 import com.baboons.vendedorescalle.dialUrl
@@ -85,17 +93,16 @@ import com.baboons.vendedorescalle.nombreVisible
 import com.baboons.vendedorescalle.percentLabel
 import com.baboons.vendedorescalle.puedeConfirmarVisita
 import com.baboons.vendedorescalle.resumenVisible
-import com.baboons.vendedorescalle.tarjetaObjetivos
 import com.baboons.vendedorescalle.telefonoVisible
 import com.baboons.vendedorescalle.textoGpsVisita
 import com.baboons.vendedorescalle.ui.components.EmptyState
 import com.baboons.vendedorescalle.ui.components.ErrorBanner
-import com.baboons.vendedorescalle.ui.components.MisObjetivosDelMes
 import com.baboons.vendedorescalle.ui.components.StatusPill
 import com.baboons.vendedorescalle.ui.theme.LogicaAccent
 import com.baboons.vendedorescalle.ui.theme.SemaforoRojo
 import com.baboons.vendedorescalle.ui.theme.SemaforoVerde
 import com.baboons.vendedorescalle.whatsAppUrl
+import java.time.LocalDate
 import java.util.UUID
 
 @Composable
@@ -109,9 +116,13 @@ fun PlanScreen(
     open: Boolean,
     pending: Boolean,
     busy: Boolean,
-    objetivos: MisObjetivos?,
-    objetivosError: Boolean = false,
-    onRetryObjetivos: () -> Unit = {},
+    fechaSeleccionada: LocalDate,
+    hoy: LocalDate,
+    conteosSemana: Map<String, Int>,
+    soloLectura: Boolean,
+    avisoSinZona: Boolean,
+    cargando: Boolean,
+    onElegirFecha: (LocalDate) -> Unit,
     onVisit: (PlanEntry, String, String, LocationFix?, String) -> Unit,
     onRetryVisit: (PlanEntry) -> Unit,
     onSave: (Map<Long, Double>) -> Unit,
@@ -142,10 +153,16 @@ fun PlanScreen(
     var exceptionReason by remember { mutableStateOf("") }
     val resumen = resumenVisible(proyectado.resumen, plan)
     val recorrido = filtrarRecorrido(plan, filtro)
+    val controles = controlesProyectado(esHoy = !soloLectura)
+    val modoVisible = if (controles.muestraArmar) modo else PlanModo.RECORRIDO
 
-    LaunchedEffect(plan.isEmpty(), planError) {
+    LaunchedEffect(plan.isEmpty(), planError, soloLectura) {
+        if (!controles.muestraArmar) {
+            modo = PlanModo.RECORRIDO
+            return@LaunchedEffect
+        }
         if (!modoElegido) {
-            modo = if (plan.isEmpty() && planError == null) PlanModo.ARMAR else PlanModo.RECORRIDO
+            modo = if (plan.isEmpty() && planError == null && !avisoSinZona) PlanModo.ARMAR else PlanModo.RECORRIDO
         }
     }
     LaunchedEffect(planStamp) {
@@ -183,66 +200,47 @@ fun PlanScreen(
     }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-        Text("Proyectado del dia", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+        SelectorSemana(
+            fecha = fechaSeleccionada,
+            conteos = conteosSemana,
+            onElegir = onElegirFecha,
+            modifier = Modifier.padding(top = 4.dp)
+        )
         Text(
-            if (modo == PlanModo.RECORRIDO) "Recorrido del proyectado guardado, en orden" else "Elegí los clientes de tu zona y el importe estimado",
+            tituloProyectado(fechaSeleccionada, hoy),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(top = 4.dp)
+        )
+        Text(
+            when {
+                soloLectura -> "Recorrido de solo lectura"
+                modoVisible == PlanModo.RECORRIDO -> "Recorrido del proyectado guardado, en orden"
+                else -> "Elegí los clientes de tu zona y el importe estimado"
+            },
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
         )
-        if (!planError.isNullOrBlank()) {
+        if (!planError.isNullOrBlank() && !avisoSinZona) {
             ErrorBanner(planError, Modifier.padding(bottom = 8.dp))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
-            FilterChip(
-                selected = modo == PlanModo.RECORRIDO,
-                onClick = { modoElegido = true; modo = PlanModo.RECORRIDO },
-                label = { Text("Recorrido") }
-            )
-            FilterChip(
-                selected = modo == PlanModo.ARMAR,
-                onClick = { modoElegido = true; modo = PlanModo.ARMAR },
-                label = { Text("Armar") }
-            )
+        if (controles.muestraArmar) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+                FilterChip(
+                    selected = modo == PlanModo.RECORRIDO,
+                    onClick = { modoElegido = true; modo = PlanModo.RECORRIDO },
+                    label = { Text("Recorrido") }
+                )
+                FilterChip(
+                    selected = modo == PlanModo.ARMAR,
+                    onClick = { modoElegido = true; modo = PlanModo.ARMAR },
+                    label = { Text("Armar") }
+                )
+            }
         }
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (tarjetaObjetivos(objetivos, objetivosError) != TarjetaObjetivos.OCULTA) {
-                item { MisObjetivosDelMes(objetivos, avisoError = objetivosError, onRetry = onRetryObjetivos) }
-            }
-            if (modo == PlanModo.RECORRIDO) {
-                item {
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(if (open) "Jornada activa" else "Jornada sin iniciar", fontWeight = FontWeight.SemiBold)
-                                if (!open) {
-                                    Text(
-                                        "Para registrar visitas, iniciá la jornada en la pestaña Jornada.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                } else if (pending) {
-                                    Text(
-                                        "Aceptá los mensajes obligatorios en Jornada para registrar visitas.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.error
-                                    )
-                                } else if (requiereGps) {
-                                    Text(
-                                        "Cada visita pide GPS y la hora real del check-in.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                            StatusPill(if (open) "En curso" else "Sin iniciar", active = open)
-                        }
-                    }
-                }
+            if (modoVisible == PlanModo.RECORRIDO) {
                 if (plan.isNotEmpty()) {
                     item {
                         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
@@ -267,7 +265,10 @@ fun PlanScreen(
                         }
                     }
                     item {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             FiltroRecorrido.entries.forEach { option ->
                                 val count = when (option) {
                                     FiltroRecorrido.TODOS -> plan.size
@@ -284,21 +285,29 @@ fun PlanScreen(
                     }
                 }
                 when {
+                    avisoSinZona && plan.isEmpty() -> item {
+                        EmptyState("Sin zona asignada", AVISO_SIN_ZONA_ASIGNADA, Icons.Outlined.Route)
+                    }
+                    cargando && plan.isEmpty() && planError.isNullOrBlank() -> item {
+                        EmptyState("Cargando recorrido", "Estamos trayendo los clientes de este día.", Icons.Outlined.Route)
+                    }
                     !planError.isNullOrBlank() && plan.isEmpty() -> item {
                         EmptyState("No se pudo cargar el proyectado", planError, Icons.Outlined.Route)
                     }
                     plan.isEmpty() -> item {
                         Column {
                             EmptyState(
-                                "Sin proyectado para hoy",
-                                avisoProyectadoVacio(proyectado.sinGuardar),
+                                if (soloLectura) "Sin proyectado para este día" else "Sin proyectado para hoy",
+                                avisoProyectadoVacio(proyectado.sinGuardar, soloLectura),
                                 Icons.Outlined.Route
                             )
-                            OutlinedButton(
-                                onClick = { modoElegido = true; modo = PlanModo.ARMAR },
-                                modifier = Modifier.fillMaxWidth().height(48.dp),
-                                shape = MaterialTheme.shapes.medium
-                            ) { Text("Armar proyectado") }
+                            if (controles.muestraArmar) {
+                                OutlinedButton(
+                                    onClick = { modoElegido = true; modo = PlanModo.ARMAR },
+                                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                                    shape = MaterialTheme.shapes.medium
+                                ) { Text("Armar proyectado") }
+                            }
                         }
                     }
                     recorrido.isEmpty() -> item {
@@ -308,6 +317,7 @@ fun PlanScreen(
                         RecorridoCard(
                             entry = entry,
                             customers = customers,
+                            permiteRegistrar = controles.permiteRegistrarVisita,
                             registrarHabilitado = open && !pending,
                             onOpen = { abrir(it) },
                             onOpenCustomer = onOpenCustomer,
@@ -357,15 +367,17 @@ fun PlanScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            OutlinedButton(
-                onClick = {
-                    exceptionDialog = true; searchQuery = ""; searchResults = emptyList(); chosenCustomer = null; exceptionReason = ""
-                },
-                enabled = open && !pending,
-                modifier = Modifier.weight(1f).height(52.dp),
-                shape = MaterialTheme.shapes.medium,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
-            ) { Text("+ Excepcion", maxLines = 1, softWrap = false) }
+            if (controles.muestraExcepcion) {
+                OutlinedButton(
+                    onClick = {
+                        exceptionDialog = true; searchQuery = ""; searchResults = emptyList(); chosenCustomer = null; exceptionReason = ""
+                    },
+                    enabled = open && !pending,
+                    modifier = Modifier.weight(1f).height(52.dp),
+                    shape = MaterialTheme.shapes.medium,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+                ) { Text("+ Excepcion", maxLines = 1, softWrap = false) }
+            }
             OutlinedButton(
                 onClick = onRefresh,
                 modifier = Modifier.size(52.dp),
@@ -374,16 +386,18 @@ fun PlanScreen(
             ) {
                 Icon(Icons.Outlined.Refresh, contentDescription = "Actualizar", modifier = Modifier.size(22.dp))
             }
-            Button(
-                onClick = { onSave(selected.toMap()) },
-                enabled = open && !pending && selected.isNotEmpty() && !busy,
-                modifier = Modifier.height(52.dp),
-                shape = MaterialTheme.shapes.medium,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-            ) {
-                Icon(Icons.Outlined.Save, contentDescription = "Guardar", modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(selected.size.toString(), maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium)
+            if (controles.muestraGuardar) {
+                Button(
+                    onClick = { onSave(selected.toMap()) },
+                    enabled = open && !pending && selected.isNotEmpty() && !busy,
+                    modifier = Modifier.height(52.dp),
+                    shape = MaterialTheme.shapes.medium,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Icon(Icons.Outlined.Save, contentDescription = "Guardar", modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(selected.size.toString(), maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium)
+                }
             }
         }
     }
@@ -495,6 +509,7 @@ fun PlanScreen(
 private fun RecorridoCard(
     entry: PlanEntry,
     customers: List<SellerCustomer>,
+    permiteRegistrar: Boolean,
     registrarHabilitado: Boolean,
     onOpen: (String) -> Unit,
     onOpenCustomer: (SellerCustomer) -> Unit,
@@ -553,13 +568,52 @@ private fun RecorridoCard(
                 }
                 TextButton(onClick = { onOpenCustomer(cliente) }) { Text("Ver ficha") }
                 TextButton(onClick = { onVerify(cliente) }) { Text("Verificar datos") }
-                if (!entry.visited && entry.syncStatus != "FAILED") {
+                if (permiteRegistrar && !entry.visited && entry.syncStatus != "FAILED") {
                     TextButton(onClick = onVisit, enabled = registrarHabilitado && entry.syncStatus != "PENDING") { Text("Registrar visita") }
                 }
-                if (entry.syncStatus == "FAILED") {
+                if (permiteRegistrar && entry.syncStatus == "FAILED") {
                     TextButton(onClick = onRetry, enabled = registrarHabilitado) { Text("Reintentar") }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SelectorSemana(
+    fecha: LocalDate,
+    conteos: Map<String, Int>,
+    onElegir: (LocalDate) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val dias = diasDeSemana(fecha)
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = { onElegir(moverSemana(fecha, -1)) }, modifier = Modifier.size(40.dp)) {
+            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, contentDescription = "Semana anterior")
+        }
+        Row(
+            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            dias.forEach { dia ->
+                val total = conteos[dia.toString()]
+                FilterChip(
+                    selected = dia == fecha,
+                    onClick = { onElegir(dia) },
+                    label = {
+                        Text(
+                            "${etiquetaDiaCorto(dia)} ${total?.toString() ?: "–"}",
+                            maxLines = 1,
+                            softWrap = false,
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                )
+            }
+        }
+        IconButton(onClick = { onElegir(moverSemana(fecha, 1)) }, modifier = Modifier.size(40.dp)) {
+            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = "Semana siguiente")
         }
     }
 }
