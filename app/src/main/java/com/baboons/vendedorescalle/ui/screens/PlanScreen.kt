@@ -4,9 +4,11 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -19,10 +21,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
@@ -58,6 +62,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -73,7 +78,9 @@ import com.baboons.vendedorescalle.SellerCustomer
 import com.baboons.vendedorescalle.avisoProyectadoVacio
 import com.baboons.vendedorescalle.controlesProyectado
 import com.baboons.vendedorescalle.diasDeSemana
-import com.baboons.vendedorescalle.etiquetaDiaCorto
+import com.baboons.vendedorescalle.EstiloBadgeDia
+import com.baboons.vendedorescalle.estiloBadgeDia
+import com.baboons.vendedorescalle.etiquetaChipDia
 import com.baboons.vendedorescalle.moverSemana
 import com.baboons.vendedorescalle.tituloProyectado
 import com.baboons.vendedorescalle.captureVisitFix
@@ -602,12 +609,22 @@ private fun SelectorSemana(
                     selected = dia == fecha,
                     onClick = { onElegir(dia) },
                     label = {
-                        Text(
-                            "${etiquetaDiaCorto(dia)} ${total?.toString() ?: "–"}",
-                            maxLines = 1,
-                            softWrap = false,
-                            style = MaterialTheme.typography.labelMedium
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                etiquetaChipDia(dia),
+                                maxLines = 1,
+                                softWrap = false,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                            when (estiloBadgeDia(total)) {
+                                EstiloBadgeDia.AZUL -> GlobitoClientes(total ?: 0, azul = true)
+                                EstiloBadgeDia.GRIS -> GlobitoClientes(total ?: 0, azul = false)
+                                EstiloBadgeDia.OCULTO -> Unit
+                            }
+                        }
                     }
                 )
             }
@@ -615,5 +632,27 @@ private fun SelectorSemana(
         IconButton(onClick = { onElegir(moverSemana(fecha, 1)) }, modifier = Modifier.size(40.dp)) {
             Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = "Semana siguiente")
         }
+    }
+}
+
+@Composable
+private fun GlobitoClientes(cantidad: Int, azul: Boolean) {
+    val fondo = if (azul) LogicaAccent else Color(0xFF8A9096)
+    Box(
+        modifier = Modifier
+            .height(18.dp)
+            .widthIn(min = 18.dp)
+            .background(fondo, CircleShape)
+            .padding(horizontal = 4.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            cantidad.toString(),
+            color = Color.White,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }

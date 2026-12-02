@@ -279,6 +279,19 @@ fun moverSemana(fecha: LocalDate, deltaSemanas: Int): LocalDate = fecha.plusWeek
 
 fun etiquetaDiaCorto(fecha: LocalDate): String = etiquetasDiaCorto[fecha.dayOfWeek.value - 1]
 
+/** «Mié 09/12». La cantidad de clientes va en el globito, no en este texto. */
+fun etiquetaChipDia(fecha: LocalDate): String =
+    "${etiquetaDiaCorto(fecha)} ${fecha.format(fechaCortaProyectado)}"
+
+enum class EstiloBadgeDia { AZUL, GRIS, OCULTO }
+
+/** Con clientes, globito azul. En cero, gris. Si todavía no llegó el GET, no se muestra. */
+fun estiloBadgeDia(total: Int?): EstiloBadgeDia = when {
+    total == null -> EstiloBadgeDia.OCULTO
+    total <= 0 -> EstiloBadgeDia.GRIS
+    else -> EstiloBadgeDia.AZUL
+}
+
 fun tituloProyectado(fecha: LocalDate, hoy: LocalDate): String {
     if (fecha == hoy) return "Proyectado del dia"
     val nombre = nombresDiaProyectado[fecha.dayOfWeek.value - 1]
