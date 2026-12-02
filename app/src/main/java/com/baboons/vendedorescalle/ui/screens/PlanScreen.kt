@@ -29,10 +29,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Article
+import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Route
 import androidx.compose.material.icons.outlined.Save
@@ -42,10 +46,14 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -53,6 +61,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -64,8 +73,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.baboons.vendedorescalle.AVISO_SIN_ZONA_ASIGNADA
 import com.baboons.vendedorescalle.FiltroRecorrido
@@ -246,7 +258,7 @@ fun PlanScreen(
                 )
             }
         }
-        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (modoVisible == PlanModo.RECORRIDO) {
                 if (plan.isNotEmpty()) {
                     item {
@@ -533,55 +545,145 @@ private fun RecorridoCard(
         entry.visited -> SemaforoVerde
         else -> LogicaAccent
     }
+    val estado = when {
+        entry.visited -> "Visitado"
+        entry.exception -> "Excepción"
+        else -> "Pendiente"
+    }
+    val meta = listOf(entry.direccionVisible(customers), phone).filter { it.isNotBlank() }.joinToString(" · ")
+    val detalle = buildList {
+        if (entry.syncStatus == "PENDING") add("Por enviar")
+        if (entry.visited) {
+            entry.lastVisit?.visitadoEn?.let { horaVisita(it) }?.takeIf { it.isNotBlank() }?.let { add(it) }
+            entry.lastVisit?.resultado?.takeIf { it.isNotBlank() }?.let { add(etiquetaResultado(it)) }
+            if (entry.syncStatus != "PENDING") etiquetaGps(entry.lastVisit?.enRangoGps)?.let { add(it) }
+            entry.lastVisit?.observaciones?.takeIf { it.isNotBlank() }?.let { add(it) }
+        }
+    }.joinToString(" · ")
+    val llamar = dialUrl(phone)
+    val whatsApp = whatsAppUrl(phone)
+    val maps = if (latitude != null && longitude != null && isValidMapCoordinate(latitude, longitude)) {
+        mapsUrl(latitude, longitude)
+    } else {
+        null
+    }
+    var menuAbierto by remember { mutableStateOf(false) }
     Card(
         border = BorderStroke(1.5.dp, border),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
-        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("${entry.order + 1}. ${entry.nombreVisible(customers)}", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                if (entry.exception) StatusPill("Excepción", active = false)
+        Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "${entry.order + 1}. ${entry.nombreVisible(customers)}",
+                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(8.dp))
+                StatusPill(estado, active = entry.visited)
             }
-            val address = entry.direccionVisible(customers)
-            if (address.isNotBlank()) {
-                Text(address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (meta.isNotBlank()) {
+                Text(
+                    meta,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
-            if (phone.isNotBlank()) {
-                Text(phone, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                StatusPill(if (entry.visited) "Visitado" else "Pendiente", active = entry.visited)
-                if (entry.syncStatus == "PENDING") StatusPill("Por enviar", active = false)
-                val hora = entry.lastVisit?.visitadoEn?.let { horaVisita(it) }.orEmpty()
-                if (entry.visited && hora.isNotBlank()) StatusPill(hora, active = true)
-                val resultado = entry.lastVisit?.resultado.orEmpty()
-                if (entry.visited && resultado.isNotBlank()) StatusPill(etiquetaResultado(resultado), active = true)
-                if (entry.visited && entry.syncStatus != "PENDING") {
-                    etiquetaGps(entry.lastVisit?.enRangoGps)?.let { StatusPill(it, active = entry.lastVisit?.enRangoGps == true) }
-                }
-            }
-            val notas = entry.lastVisit?.observaciones.orEmpty()
-            if (entry.visited && notas.isNotBlank()) {
-                Text(notas, style = MaterialTheme.typography.bodySmall)
+            if (detalle.isNotBlank()) {
+                Text(
+                    detalle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
             if (entry.syncStatus == "FAILED" && !entry.syncError.isNullOrBlank()) {
-                Text(entry.syncError.orEmpty(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    entry.syncError.orEmpty(),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                dialUrl(phone)?.let { url -> TextButton(onClick = { onOpen(url) }) { Text("Llamar") } }
-                whatsAppUrl(phone)?.let { url -> TextButton(onClick = { onOpen(url) }) { Text("WhatsApp") } }
-                if (latitude != null && longitude != null && isValidMapCoordinate(latitude, longitude)) {
-                    TextButton(onClick = { onOpen(mapsUrl(latitude, longitude)) }) { Text("Maps") }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (llamar != null) {
+                    AccionIcono(Icons.Outlined.Phone, "Llamar") { onOpen(llamar) }
                 }
-                TextButton(onClick = { onOpenCustomer(cliente) }) { Text("Ver ficha") }
-                TextButton(onClick = { onVerify(cliente) }) { Text("Verificar datos") }
+                if (whatsApp != null) {
+                    AccionIcono(Icons.AutoMirrored.Outlined.Chat, "WhatsApp", Color(0xFF128C7E)) { onOpen(whatsApp) }
+                }
+                AccionIcono(Icons.AutoMirrored.Outlined.Article, "Ver ficha") { onOpenCustomer(cliente) }
+                Box {
+                    AccionIcono(Icons.Outlined.MoreVert, "Más acciones") { menuAbierto = true }
+                    DropdownMenu(expanded = menuAbierto, onDismissRequest = { menuAbierto = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Verificar datos") },
+                            onClick = {
+                                menuAbierto = false
+                                onVerify(cliente)
+                            }
+                        )
+                        if (maps != null) {
+                            DropdownMenuItem(
+                                text = { Text("Maps") },
+                                onClick = {
+                                    menuAbierto = false
+                                    onOpen(maps)
+                                }
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.weight(1f))
                 if (permiteRegistrar && !entry.visited && entry.syncStatus != "FAILED") {
-                    TextButton(onClick = onVisit, enabled = registrarHabilitado && entry.syncStatus != "PENDING") { Text("Registrar visita") }
+                    AccionPrincipal(
+                        "Registrar visita",
+                        enabled = registrarHabilitado && entry.syncStatus != "PENDING",
+                        onClick = onVisit
+                    )
                 }
                 if (permiteRegistrar && entry.syncStatus == "FAILED") {
-                    TextButton(onClick = onRetry, enabled = registrarHabilitado) { Text("Reintentar") }
+                    AccionPrincipal("Reintentar", enabled = registrarHabilitado, onClick = onRetry)
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AccionIcono(
+    icon: ImageVector,
+    descripcion: String,
+    tint: Color = Color.Unspecified,
+    onClick: () -> Unit
+) {
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+        IconButton(onClick = onClick, modifier = Modifier.size(36.dp)) {
+            Icon(icon, contentDescription = descripcion, modifier = Modifier.size(18.dp), tint = tint)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AccionPrincipal(texto: String, enabled: Boolean, onClick: () -> Unit) {
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+        Button(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = Modifier.height(32.dp),
+            shape = MaterialTheme.shapes.small,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+        ) {
+            Text(texto, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium)
         }
     }
 }
