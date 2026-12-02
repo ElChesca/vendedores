@@ -26,4 +26,11 @@ class BuildVariantTest {
             else -> error("Flavor inesperado: ${BuildConfig.FLAVOR}")
         }
     }
+
+    @Test
+    fun laEtiquetaDeVersionSaleDeBuildConfig() {
+        assertEquals("Versión 0.1.0 (1)", textoVersionApp("0.1.0", 1))
+        assertEquals("Versión 0.1.0-testing (1)", textoVersionApp("0.1.0-testing", 1))
+        assertEquals("Versión ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", textoVersionApp())
+    }
 }
