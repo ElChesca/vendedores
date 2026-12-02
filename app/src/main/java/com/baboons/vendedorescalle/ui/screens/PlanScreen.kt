@@ -8,12 +8,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -23,7 +26,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Route
+import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -31,6 +36,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -346,22 +352,39 @@ fun PlanScreen(
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             OutlinedButton(
                 onClick = {
                     exceptionDialog = true; searchQuery = ""; searchResults = emptyList(); chosenCustomer = null; exceptionReason = ""
                 },
                 enabled = open && !pending,
-                modifier = Modifier.weight(1.2f).height(52.dp),
-                shape = MaterialTheme.shapes.medium
-            ) { Text("+ Excepcion") }
-            OutlinedButton(onClick = onRefresh, modifier = Modifier.weight(0.9f).height(52.dp), shape = MaterialTheme.shapes.medium) { Text("Actualizar") }
+                modifier = Modifier.weight(1f).height(52.dp),
+                shape = MaterialTheme.shapes.medium,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+            ) { Text("+ Excepcion", maxLines = 1, softWrap = false) }
+            OutlinedButton(
+                onClick = onRefresh,
+                modifier = Modifier.size(52.dp),
+                shape = MaterialTheme.shapes.medium,
+                contentPadding = PaddingValues(0.dp)
+            ) {
+                Icon(Icons.Outlined.Refresh, contentDescription = "Actualizar", modifier = Modifier.size(22.dp))
+            }
             Button(
                 onClick = { onSave(selected.toMap()) },
                 enabled = open && !pending && selected.isNotEmpty() && !busy,
-                modifier = Modifier.weight(1f).height(52.dp),
-                shape = MaterialTheme.shapes.medium
-            ) { Text("Guardar (${selected.size})") }
+                modifier = Modifier.height(52.dp),
+                shape = MaterialTheme.shapes.medium,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+            ) {
+                Icon(Icons.Outlined.Save, contentDescription = "Guardar", modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(selected.size.toString(), maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium)
+            }
         }
     }
 
