@@ -385,6 +385,74 @@ class ObjetivosTest {
         assertEquals(TarjetaObjetivos.AVISO, tarjetaObjetivos(parseo.datos, parseo.avisoError))
     }
 
+    @Test
+    fun sinEmpresaOUnaSolaSeVeComoHoyYDosEmpresasSeDesglosan() {
+        val sinCampo = MisObjetivos.fromJson(envoltorio("""{"id":1,"titulo":"A","valor_actual":10,"meta_valor":20}"""))
+        assertTrue(sinCampo.ventasPorEmpresa.isEmpty())
+        assertTrue(sinCampo.objetivos.single().porEmpresa.isEmpty())
+        assertFalse(muestraDesgloseEmpresas(sinCampo.ventasPorEmpresa))
+
+        val una = parseVentasPorEmpresa(
+            JSONObject(
+                """{"ventas_por_empresa":[{"company_id":1,"company_nombre":"NEUMAR SRL","pedidos":10,"importe":100,"neto":80}]}"""
+            )
+        )
+        assertFalse(muestraDesgloseEmpresas(una))
+        val sinNombre = parseVentasPorEmpresa(
+            JSONObject(
+                """{"ventas_por_empresa":[{"company_nombre":"Sin empresa","pedidos":4,"importe":50,"neto":40},{"company_nombre":"NEUMAR SRL","pedidos":2,"importe":20,"neto":15}]}"""
+            )
+        )
+        assertFalse(muestraDesgloseEmpresas(sinNombre))
+
+        val datos = MisObjetivos.fromJson(
+            JSONObject(
+                """
+                {
+                  "desde": "2026-12-01",
+                  "hasta": "2026-12-31",
+                  "hoy": "2026-12-10",
+                  "vendedor_id": 7,
+                  "ventas_por_empresa": [
+                    {"company_id": 1, "company_nombre": "NEUMAR SRL", "pedidos": 1252, "importe": 517789173.09, "neto": 400000000},
+                    {"company_id": 2, "company_nombre": "FEVE S.R.L.", "pedidos": 154, "importe": 110469832.75, "neto": 90000000}
+                  ],
+                  "objetivos": [{
+                    "id": 9,
+                    "titulo": "Facturacion",
+                    "tipo_objetivo": "IMPORTE_TOTAL",
+                    "valor_actual": 628259005.84,
+                    "meta_valor": 1000000000,
+                    "unidad_medida": "ARS",
+                    "cumplimiento_pct": 62.8,
+                    "por_empresa": [
+                      {"company_id": 1, "company_nombre": "NEUMAR SRL", "pedidos": 1252, "importe": 517789173.09, "neto": 400000000},
+                      {"company_id": 2, "company_nombre": "FEVE S.R.L.", "pedidos": 154, "importe": 110469832.75, "neto": 90000000}
+                    ]
+                  }]
+                }
+                """.trimIndent()
+            )
+        )
+        assertTrue(muestraDesgloseEmpresas(datos.ventasPorEmpresa))
+        assertEquals(2, datos.ventasPorEmpresa.size)
+        assertEquals("NEUMAR SRL", datos.ventasPorEmpresa[0].nombre)
+        assertEquals(1252, datos.ventasPorEmpresa[0].pedidos)
+        assertEquals(517789173.09, datos.ventasPorEmpresa[0].importe, 0.001)
+        assertEquals(628259005.84, datos.ventasPorEmpresa.sumOf { it.importe }, 0.02)
+        assertTrue(mismoDesgloseEmpresas(datos.ventasPorEmpresa, datos.objetivos.single().porEmpresa))
+        assertEquals(62.8, datos.objetivos.single().cumplimientoPct, 0.001)
+
+        val otroPeriodo = parseVentasPorEmpresa(
+            JSONObject(
+                """{"por_empresa":[{"company_nombre":"NEUMAR SRL","pedidos":1,"importe":10,"neto":8},{"company_nombre":"FEVE S.R.L.","pedidos":1,"importe":5,"neto":4}]}"""
+            ),
+            "por_empresa"
+        )
+        assertTrue(muestraDesgloseEmpresas(otroPeriodo))
+        assertFalse(mismoDesgloseEmpresas(datos.ventasPorEmpresa, otroPeriodo))
+    }
+
     private fun diaHabilTexto(dias: Int): String =
         objetivoAvanceTexto(10.0, 1.0, 1.0, dias, "unidades", "2026-12-01", "2026-12-31")
             .substringAfter("en ")

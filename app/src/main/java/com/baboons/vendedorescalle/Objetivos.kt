@@ -33,7 +33,8 @@ data class ObjetivoMes(
     val diasHabilesRestantes: Int,
     val metaDiariaRestante: Double,
     val semaforo: String?,
-    val aviso: String?
+    val aviso: String?,
+    val porEmpresa: List<VentaEmpresa> = emptyList()
 ) {
     fun tituloVisible(): String =
         titulo.ifBlank { tipoNombre.ifBlank { tipoObjetivo.ifBlank { "Objetivo" } } }
@@ -59,7 +60,8 @@ data class ObjetivoMes(
             diasHabilesRestantes = json.entero("dias_habiles_restantes") ?: 0,
             metaDiariaRestante = json.numero("meta_diaria_restante") ?: 0.0,
             semaforo = json.textoONull("semaforo").aSemaforo(),
-            aviso = json.textoONull("aviso")
+            aviso = json.textoONull("aviso"),
+            porEmpresa = parseVentasPorEmpresa(json, "por_empresa")
         )
     }
 }
@@ -74,7 +76,8 @@ data class MisObjetivos(
     val sumaPesosPct: Double,
     val scoreGlobal: Double?,
     val semaforoGlobal: String?,
-    val objetivos: List<ObjetivoMes>
+    val objetivos: List<ObjetivoMes>,
+    val ventasPorEmpresa: List<VentaEmpresa> = emptyList()
 ) {
     fun textoDe(objetivo: ObjetivoMes): String = objetivoAvanceTexto(
         cumplimientoPct = objetivo.cumplimientoPct,
@@ -103,7 +106,8 @@ data class MisObjetivos(
                 sumaPesosPct = json.numero("suma_pesos_pct") ?: 0.0,
                 scoreGlobal = json.numero("score_global"),
                 semaforoGlobal = json.textoONull("semaforo_global").aSemaforo(),
-                objetivos = objetivos
+                objetivos = objetivos,
+                ventasPorEmpresa = parseVentasPorEmpresa(json)
             )
         }
     }
