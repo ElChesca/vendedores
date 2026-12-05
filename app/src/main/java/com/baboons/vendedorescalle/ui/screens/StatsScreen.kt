@@ -31,8 +31,7 @@ import com.baboons.vendedorescalle.SellerSummary
 import com.baboons.vendedorescalle.fuenteLabel
 import com.baboons.vendedorescalle.money
 import com.baboons.vendedorescalle.muestraDesgloseEmpresas
-import com.baboons.vendedorescalle.TarjetaObjetivos
-import com.baboons.vendedorescalle.tarjetaObjetivos
+import com.baboons.vendedorescalle.muestraTarjetaObjetivos
 import com.baboons.vendedorescalle.pretty
 import com.baboons.vendedorescalle.ui.components.EmptyState
 import com.baboons.vendedorescalle.ui.components.KpiCard
@@ -74,7 +73,7 @@ fun StatsScreen(
             }
         }
         if (summary == null) {
-            if (tarjetaObjetivos(objetivos, objetivosError) != TarjetaObjetivos.OCULTA) {
+            if (muestraTarjetaObjetivos(objetivos, objetivosError)) {
                 item { MisObjetivosDelMes(objetivos, expanded = true, avisoError = objetivosError, onRetry = onRetryObjetivos) }
             }
             item { EmptyState("Todavia no hay datos", "Cuando haya proyectado o ventas, los indicadores van a aparecer aca.", Icons.Outlined.Insights) }
@@ -95,7 +94,7 @@ fun StatsScreen(
                     progress = (summary.conversionPercent / 100.0).toFloat()
                 )
             }
-            if (tarjetaObjetivos(objetivos, objetivosError) != TarjetaObjetivos.OCULTA) {
+            if (muestraTarjetaObjetivos(objetivos, objetivosError)) {
                 item { MisObjetivosDelMes(objetivos, expanded = true, avisoError = objetivosError, onRetry = onRetryObjetivos) }
             }
             item {
@@ -124,7 +123,7 @@ fun StatsScreen(
                     }
                 }
             }
-            if (tarjetaObjetivos(objetivos, objetivosError) != TarjetaObjetivos.OCULTA) {
+            if (muestraTarjetaObjetivos(objetivos, objetivosError)) {
                 item { MisObjetivosDelMes(objetivos, expanded = true, avisoError = objetivosError, onRetry = onRetryObjetivos) }
             }
             item { SectionTitle("Últimos pedidos", "Confirmados más recientes") }

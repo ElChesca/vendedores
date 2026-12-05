@@ -43,6 +43,11 @@ class ObjetivosTest {
         assertFalse(muestraObjetivos(null))
         assertNull(datos.scoreGlobal)
         assertNull(datos.semaforoGlobal)
+        assertNull(datos.clientesNuevos)
+        assertNull(datos.ultimaActualizacion)
+        assertTrue(lineasNovedadSync(datos.clientesNuevos, datos.ultimaActualizacion).isEmpty())
+        assertEquals(TarjetaObjetivos.OCULTA, tarjetaObjetivos(datos, avisoError = false))
+        assertFalse(muestraTarjetaObjetivos(datos, avisoError = false))
         assertEquals(0, datos.cantidadObjetivos)
         assertEquals("Ana", datos.vendedorNombre)
 
@@ -289,6 +294,7 @@ class ObjetivosTest {
     @Test
     fun rangoDelMesYCachePorNegocio() {
         assertEquals("America/Argentina/Buenos_Aires", ZONA_ARGENTINA.id)
+        assertEquals("America/Argentina/San_Luis", ZONA_SAN_LUIS.id)
         assertEquals("2026-12-01" to "2026-12-31", rangoMesCalendarioArgentina(LocalDate.of(2026, 12, 1)))
         assertEquals("2026-02-01" to "2026-02-28", rangoMesCalendarioArgentina(LocalDate.of(2026, 2, 15)))
         assertEquals("2028-02-01" to "2028-02-29", rangoMesCalendarioArgentina(LocalDate.of(2028, 2, 10)))
@@ -383,6 +389,84 @@ class ObjetivosTest {
         assertEquals(0, parseo.parseados)
         assertEquals("json roto", parseo.error)
         assertEquals(TarjetaObjetivos.AVISO, tarjetaObjetivos(parseo.datos, parseo.avisoError))
+    }
+
+    @Test
+    fun clientesNuevosYUltimaSyncSeMuestranSoloSiElErpLosManda() {
+        val sinCampos = MisObjetivos.fromJson(JSONObject("""{"objetivos":[{"id":1,"titulo":"A"}]}"""))
+        assertNull(sinCampos.clientesNuevos)
+        assertNull(sinCampos.ultimaActualizacion)
+        assertTrue(lineasNovedadSync(sinCampos.clientesNuevos, sinCampos.ultimaActualizacion).isEmpty())
+        assertTrue(muestraTarjetaObjetivos(sinCampos, avisoError = false))
+
+        val datos = MisObjetivos.fromJson(
+            JSONObject(
+                """
+                {
+                  "objetivos": [],
+                  "clientes_nuevos": {
+                    "periodo": "2026-12",
+                    "desde": "2026-12-01",
+                    "hasta": "2026-12-31",
+                    "cantidad": 3,
+                    "en_ultima_sync": 1,
+                    "definicion": "created_at_mes"
+                  },
+                  "ultima_actualizacion": {
+                    "pedidos": "2026-12-05T15:12:53Z",
+                    "clientes": "2026-12-05T15:33:00.882Z",
+                    "fuente_pedidos": "odoo_ventas_sync",
+                    "fuente_clientes": "odoo_clientes_sync"
+                  }
+                }
+                """.trimIndent()
+            )
+        )
+        assertEquals("2026-12", datos.clientesNuevos!!.periodo)
+        assertEquals(3, datos.clientesNuevos!!.cantidad)
+        assertEquals(1, datos.clientesNuevos!!.enUltimaSync)
+        assertEquals(
+            listOf(
+                "Clientes nuevos este mes: 3",
+                "1 entró en la última actualización",
+                "Última actualización: pedidos 05/12 12:12 · clientes 05/12 12:33"
+            ),
+            lineasNovedadSync(datos.clientesNuevos, datos.ultimaActualizacion)
+        )
+        assertEquals(TarjetaObjetivos.OCULTA, tarjetaObjetivos(datos, avisoError = false))
+        assertTrue(muestraTarjetaObjetivos(datos, avisoError = false))
+        assertEquals("05/12 15:12", formatSyncArgentina("2026-12-05T15:12:53-03:00"))
+        assertEquals("05/12 23:30", formatSyncArgentina("2026-12-06T02:30:00Z"))
+        assertNull(formatSyncArgentina("sin-fecha"))
+        assertNull(formatSyncArgentina(null))
+
+        val soloClientes = MisObjetivos.fromJson(
+            JSONObject(
+                """
+                {
+                  "objetivos": [],
+                  "clientes_nuevos": {"cantidad": 0, "en_ultima_sync": null},
+                  "ultima_actualizacion": {"pedidos": null, "clientes": "2026-12-05T12:33:00-03:00"}
+                }
+                """.trimIndent()
+            )
+        )
+        assertEquals(0, soloClientes.clientesNuevos!!.cantidad)
+        assertNull(soloClientes.clientesNuevos!!.enUltimaSync)
+        assertEquals(
+            listOf(
+                "Clientes nuevos este mes: 0",
+                "Última actualización: 05/12 12:33"
+            ),
+            lineasNovedadSync(soloClientes.clientesNuevos, soloClientes.ultimaActualizacion)
+        )
+        assertEquals("2 entraron en la última actualización", textoEntraronUltimaSync(2))
+
+        val basura = MisObjetivos.fromJson(JSONObject("""{"clientes_nuevos":"no","ultima_actualizacion":{"pedidos":"","clientes":null},"objetivos":[]}"""))
+        assertNull(basura.clientesNuevos)
+        assertNull(basura.ultimaActualizacion)
+        assertTrue(lineasNovedadSync(basura.clientesNuevos, basura.ultimaActualizacion).isEmpty())
+        assertFalse(muestraTarjetaObjetivos(basura, avisoError = false))
     }
 
     @Test
