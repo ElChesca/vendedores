@@ -429,7 +429,8 @@ class ObjetivosTest {
             listOf(
                 "Clientes nuevos este mes: 3",
                 "1 entró en la última actualización",
-                "Última actualización: pedidos 05/12 12:12 · clientes 05/12 12:33"
+                "Última actualización pedidos: 05/12 12:12",
+                "Última actualización clientes: 05/12 12:33"
             ),
             lineasNovedadSync(datos.clientesNuevos, datos.ultimaActualizacion)
         )
@@ -456,7 +457,7 @@ class ObjetivosTest {
         assertEquals(
             listOf(
                 "Clientes nuevos este mes: 0",
-                "Última actualización: 05/12 12:33"
+                "Última actualización clientes: 05/12 12:33"
             ),
             lineasNovedadSync(soloClientes.clientesNuevos, soloClientes.ultimaActualizacion)
         )

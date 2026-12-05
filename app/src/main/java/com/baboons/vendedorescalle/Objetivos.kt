@@ -354,14 +354,13 @@ fun textoEntraronUltimaSync(cantidad: Int): String = when (cantidad) {
     else -> "$cantidad entraron en la última actualización"
 }
 
-fun textoUltimaActualizacion(sync: UltimaActualizacionSync?, zona: ZoneId = ZONA_SAN_LUIS): String? {
+fun lineasUltimaActualizacion(sync: UltimaActualizacionSync?, zona: ZoneId = ZONA_SAN_LUIS): List<String> {
     val pedidos = formatSyncArgentina(sync?.pedidos, zona)
     val clientes = formatSyncArgentina(sync?.clientes, zona)
-    if (pedidos == null && clientes == null) return null
-    if (pedidos != null && clientes != null && pedidos != clientes) {
-        return "Última actualización: pedidos $pedidos · clientes $clientes"
+    return buildList {
+        if (pedidos != null) add("Última actualización pedidos: $pedidos")
+        if (clientes != null) add("Última actualización clientes: $clientes")
     }
-    return "Última actualización: ${pedidos ?: clientes}"
 }
 
 /** Líneas de la tarjeta. Vacío si el ERP no mandó los campos: la UI no agrega nada. */
@@ -372,8 +371,7 @@ fun lineasNovedadSync(clientes: ClientesNuevosMes?, sync: UltimaActualizacionSyn
         val entraron = clientes.enUltimaSync
         if (entraron != null) lineas += textoEntraronUltimaSync(entraron)
     }
-    val actualizacion = textoUltimaActualizacion(sync)
-    if (actualizacion != null) lineas += actualizacion
+    lineas += lineasUltimaActualizacion(sync)
     return lineas
 }
 

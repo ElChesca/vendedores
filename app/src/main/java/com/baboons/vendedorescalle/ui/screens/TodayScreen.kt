@@ -62,7 +62,7 @@ fun TodayScreen(
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp)
+        contentPadding = PaddingValues(top = 8.dp, bottom = 96.dp)
     ) {
         item {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
