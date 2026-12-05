@@ -145,6 +145,56 @@ data class SellerOrder(
     }
 }
 
+data class VentaEmpresa(
+    val companyId: Long?,
+    val nombre: String,
+    val pedidos: Int,
+    val importe: Double,
+    val neto: Double
+) {
+    fun monto(usarNeto: Boolean): Double = if (usarNeto) neto else importe
+
+    companion object {
+        fun fromJson(json: JSONObject): VentaEmpresa {
+            val importe = json.numberOrNull("importe") ?: 0.0
+            return VentaEmpresa(
+                companyId = json.longOrNull("company_id"),
+                nombre = json.textOrEmpty("company_nombre").ifBlank { "Sin empresa" },
+                pedidos = json.intOrDefault("pedidos"),
+                importe = importe,
+                neto = json.numberOrNull("neto") ?: importe
+            )
+        }
+    }
+}
+
+/** El desglose solo aparece si hay ventas en dos empresas con nombre. Una sola, o filas sin empresa, se ve como siempre. */
+fun muestraDesgloseEmpresas(empresas: List<VentaEmpresa>): Boolean {
+    val nombres = empresas.map { it.nombre.trim() }
+        .filter { it.isNotEmpty() && !it.equals("Sin empresa", ignoreCase = true) }
+        .map { it.lowercase() }
+        .distinct()
+    return nombres.size >= 2
+}
+
+fun mismoDesgloseEmpresas(a: List<VentaEmpresa>, b: List<VentaEmpresa>): Boolean {
+    if (a.size != b.size) return false
+    return a.map { it.claveDesglose() }.sorted() == b.map { it.claveDesglose() }.sorted()
+}
+
+private fun VentaEmpresa.claveDesglose(): String =
+    "${nombre.trim().lowercase()}|$pedidos|${kotlin.math.round(importe * 100.0).toLong()}|${kotlin.math.round(neto * 100.0).toLong()}"
+
+fun parseVentasPorEmpresa(json: JSONObject?, key: String = "ventas_por_empresa"): List<VentaEmpresa> {
+    if (json == null || !json.has(key) || json.isNull(key)) return emptyList()
+    val array = json.optJSONArray(key) ?: return emptyList()
+    return buildList {
+        for (index in 0 until array.length()) {
+            array.optJSONObject(index)?.let { add(VentaEmpresa.fromJson(it)) }
+        }
+    }
+}
+
 data class SellerSummary(
     val projectedCustomers: Int,
     val visitedCustomers: Int,
@@ -171,7 +221,8 @@ data class SellerSummary(
     val dailyTargetRemaining: Double = 0.0,
     val businessDaysRemaining: Int = 0,
     val semaforo: String? = null,
-    val recentOrders: List<SellerOrder> = emptyList()
+    val recentOrders: List<SellerOrder> = emptyList(),
+    val ventasPorEmpresa: List<VentaEmpresa> = emptyList()
 ) {
     companion object {
         fun fromJson(json: JSONObject): SellerSummary {
@@ -214,7 +265,8 @@ data class SellerSummary(
                 dailyTargetRemaining = seller.optionalNumber("meta_diaria_restante") ?: 0.0,
                 businessDaysRemaining = seller.intOrDefault("dias_habiles_restantes"),
                 semaforo = semaforo,
-                recentOrders = seller.orderList("ultimos_pedidos")
+                recentOrders = seller.orderList("ultimos_pedidos"),
+                ventasPorEmpresa = parseVentasPorEmpresa(seller)
             )
         }
     }

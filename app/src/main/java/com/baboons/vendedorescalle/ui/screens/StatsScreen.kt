@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Insights
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -28,6 +30,7 @@ import com.baboons.vendedorescalle.MisObjetivos
 import com.baboons.vendedorescalle.SellerSummary
 import com.baboons.vendedorescalle.fuenteLabel
 import com.baboons.vendedorescalle.money
+import com.baboons.vendedorescalle.muestraDesgloseEmpresas
 import com.baboons.vendedorescalle.TarjetaObjetivos
 import com.baboons.vendedorescalle.tarjetaObjetivos
 import com.baboons.vendedorescalle.pretty
@@ -36,6 +39,7 @@ import com.baboons.vendedorescalle.ui.components.KpiCard
 import com.baboons.vendedorescalle.ui.components.MisObjetivosDelMes
 import com.baboons.vendedorescalle.ui.components.OrdersList
 import com.baboons.vendedorescalle.ui.components.SectionTitle
+import com.baboons.vendedorescalle.ui.components.VentasPorEmpresa
 import java.time.LocalDate
 
 @Composable
@@ -104,6 +108,22 @@ fun StatsScreen(
             }
         } else {
             item { SourceChip(fuenteLabel(summary.fuente)) }
+            if (muestraDesgloseEmpresas(summary.ventasPorEmpresa)) {
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                    ) {
+                        VentasPorEmpresa(
+                            empresas = summary.ventasPorEmpresa,
+                            usarNeto = true,
+                            nota = "Es la suma de todas las empresas en este periodo.",
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+                }
+            }
             if (tarjetaObjetivos(objetivos, objetivosError) != TarjetaObjetivos.OCULTA) {
                 item { MisObjetivosDelMes(objetivos, expanded = true, avisoError = objetivosError, onRetry = onRetryObjetivos) }
             }

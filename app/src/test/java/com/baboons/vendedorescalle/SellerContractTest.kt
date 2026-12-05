@@ -49,6 +49,7 @@ class SellerContractTest {
         assertNull(summary.fulfillmentPercent)
         assertNull(summary.semaforo)
         assertTrue(summary.recentOrders.isEmpty())
+        assertTrue(summary.ventasPorEmpresa.isEmpty())
         assertEquals(90.0, summary.umbralVerde, 0.001)
         assertEquals(70.0, summary.umbralAmarillo, 0.001)
     }
@@ -129,6 +130,43 @@ class SellerContractTest {
         assertEquals(900L, order.odooOrderId)
         assertEquals("sale", order.state)
         assertEquals("20/11/2026 11:30", formatOrderDate(order.fecha))
+        assertTrue(summary.ventasPorEmpresa.isEmpty())
+    }
+
+    @Test
+    fun tableroConDosEmpresasParseaElDesgloseYUnaSolaNoLoMuestra() {
+        val summary = SellerSummary.fromJson(
+            JSONObject(
+                """
+                {
+                  "fuente": "odoo",
+                  "vendedores": [{
+                    "importe_vendido": 1000,
+                    "importe_neto": 1000,
+                    "ventas_por_empresa": [
+                      {"company_id": 1, "company_nombre": "NEUMAR SRL", "pedidos": 2, "neto": 700, "importe": 847},
+                      {"company_id": 2, "company_nombre": "FEVE S.R.L.", "pedidos": 1, "neto": 300, "importe": 363}
+                    ]
+                  }]
+                }
+                """.trimIndent()
+            )
+        )
+        assertEquals(1000.0, summary.soldAmount, 0.001)
+        assertTrue(muestraDesgloseEmpresas(summary.ventasPorEmpresa))
+        assertEquals(1000.0, summary.ventasPorEmpresa.sumOf { it.neto }, 0.001)
+        assertEquals("FEVE S.R.L.", summary.ventasPorEmpresa[1].nombre)
+        assertEquals(1L, summary.ventasPorEmpresa[0].companyId)
+
+        val una = SellerSummary.fromJson(
+            JSONObject(
+                """
+                {"fuente":"odoo","vendedores":[{"ventas_por_empresa":[{"company_nombre":"NEUMAR SRL","pedidos":2,"neto":700,"importe":847}]}]}
+                """.trimIndent()
+            )
+        )
+        assertFalse(muestraDesgloseEmpresas(una.ventasPorEmpresa))
+        assertEquals(1, una.ventasPorEmpresa.size)
     }
 
     @Test

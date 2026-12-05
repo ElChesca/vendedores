@@ -33,6 +33,8 @@ import com.baboons.vendedorescalle.MisObjetivos
 import com.baboons.vendedorescalle.ObjetivoMes
 import com.baboons.vendedorescalle.formatMonthLabel
 import com.baboons.vendedorescalle.fuenteObjetivoLabel
+import com.baboons.vendedorescalle.mismoDesgloseEmpresas
+import com.baboons.vendedorescalle.muestraDesgloseEmpresas
 import com.baboons.vendedorescalle.muestraObjetivos
 import com.baboons.vendedorescalle.objetivoMuestraPeso
 import com.baboons.vendedorescalle.objetivoProgreso
@@ -85,6 +87,14 @@ fun MisObjetivosDelMes(
                     }
                     Spacer(Modifier.width(12.dp))
                     ScoreBadge(mes.scoreGlobal, mes.semaforoGlobal)
+                }
+                if (muestraDesgloseEmpresas(mes.ventasPorEmpresa)) {
+                    VentasPorEmpresa(
+                        empresas = mes.ventasPorEmpresa,
+                        usarNeto = false,
+                        nota = "Los objetivos se calculan sobre esta suma."
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
                 mes.objetivos.forEachIndexed { index, objetivo ->
                     if (index > 0) {
@@ -212,6 +222,17 @@ private fun ObjetivoFila(mes: MisObjetivos, objetivo: ObjetivoMes, expanded: Boo
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        if (
+            muestraDesgloseEmpresas(objetivo.porEmpresa) &&
+            !mismoDesgloseEmpresas(objetivo.porEmpresa, mes.ventasPorEmpresa)
+        ) {
+            VentasPorEmpresa(
+                empresas = objetivo.porEmpresa,
+                usarNeto = false,
+                titulo = "Por empresa",
+                nota = "Este objetivo suma todas las empresas."
+            )
+        }
         if (expanded) {
             Text(
                 "Ritmo esperado ${objetivo.ritmoEsperadoPct.percentLabel()} · Desvío ${objetivo.desvioRitmoPct.percentLabel()}",
