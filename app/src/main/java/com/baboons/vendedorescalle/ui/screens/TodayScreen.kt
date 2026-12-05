@@ -31,10 +31,9 @@ import androidx.compose.ui.unit.dp
 import com.baboons.vendedorescalle.DailyMessage
 import com.baboons.vendedorescalle.MisObjetivos
 import com.baboons.vendedorescalle.SellerSession
-import com.baboons.vendedorescalle.TarjetaObjetivos
 import com.baboons.vendedorescalle.avisoVisitasSinEnviar
 import com.baboons.vendedorescalle.etiquetaZona
-import com.baboons.vendedorescalle.tarjetaObjetivos
+import com.baboons.vendedorescalle.muestraTarjetaObjetivos
 import com.baboons.vendedorescalle.ui.components.EmptyState
 import com.baboons.vendedorescalle.ui.components.MisObjetivosDelMes
 import com.baboons.vendedorescalle.ui.components.PrimaryButton
@@ -96,7 +95,7 @@ fun TodayScreen(
                 }
             }
         }
-        if (tarjetaObjetivos(objetivos, objetivosError) != TarjetaObjetivos.OCULTA) {
+        if (muestraTarjetaObjetivos(objetivos, objetivosError)) {
             item { MisObjetivosDelMes(objetivos, avisoError = objetivosError, onRetry = onRetryObjetivos) }
         }
         item { SectionTitle("Mensajes", "Avisos del administrador para hoy") }

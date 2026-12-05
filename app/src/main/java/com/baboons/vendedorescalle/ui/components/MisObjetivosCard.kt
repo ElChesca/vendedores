@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import com.baboons.vendedorescalle.MENSAJE_ERROR_OBJETIVOS
 import com.baboons.vendedorescalle.MisObjetivos
 import com.baboons.vendedorescalle.ObjetivoMes
+import com.baboons.vendedorescalle.lineasNovedadSync
 import com.baboons.vendedorescalle.formatMonthLabel
 import com.baboons.vendedorescalle.fuenteObjetivoLabel
 import com.baboons.vendedorescalle.mismoDesgloseEmpresas
@@ -54,7 +55,11 @@ fun MisObjetivosDelMes(
         MisObjetivosNoCargados(onRetry, modifier)
         return
     }
-    if (!muestraObjetivos(mes) || mes == null) return
+    val novedades = lineasNovedadSync(mes?.clientesNuevos, mes?.ultimaActualizacion)
+    if (!muestraObjetivos(mes) || mes == null) {
+        if (novedades.isNotEmpty()) NovedadesSyncCard(novedades, modifier)
+        return
+    }
     val stripe = semaforoColor(mes.semaforoGlobal)
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -102,7 +107,38 @@ fun MisObjetivosDelMes(
                     }
                     ObjetivoFila(mes, objetivo, expanded)
                 }
+                if (novedades.isNotEmpty()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    NovedadesSyncLineas(novedades)
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun NovedadesSyncCard(lineas: List<String>, modifier: Modifier) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            NovedadesSyncLineas(lineas)
+        }
+    }
+}
+
+@Composable
+private fun NovedadesSyncLineas(lineas: List<String>) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        lineas.forEachIndexed { index, linea ->
+            val principal = index == 0 && linea.startsWith("Clientes nuevos")
+            Text(
+                linea,
+                style = if (principal) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall,
+                color = if (principal) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

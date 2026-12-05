@@ -7,11 +7,18 @@ import java.math.RoundingMode
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.abs
 
 /** Zona del ERP. El mes de los objetivos se calcula acá, no con la zona del teléfono. */
 val ZONA_ARGENTINA: ZoneId = ZoneId.of("America/Argentina/Buenos_Aires")
+
+/** Hora que ve el vendedor. San Luis es UTC-3, igual que el ERP. */
+val ZONA_SAN_LUIS: ZoneId = ZoneId.of("America/Argentina/San_Luis")
 
 data class ObjetivoMes(
     val id: Long,
@@ -77,7 +84,9 @@ data class MisObjetivos(
     val scoreGlobal: Double?,
     val semaforoGlobal: String?,
     val objetivos: List<ObjetivoMes>,
-    val ventasPorEmpresa: List<VentaEmpresa> = emptyList()
+    val ventasPorEmpresa: List<VentaEmpresa> = emptyList(),
+    val clientesNuevos: ClientesNuevosMes? = null,
+    val ultimaActualizacion: UltimaActualizacionSync? = null
 ) {
     fun textoDe(objetivo: ObjetivoMes): String = objetivoAvanceTexto(
         cumplimientoPct = objetivo.cumplimientoPct,
@@ -107,14 +116,37 @@ data class MisObjetivos(
                 scoreGlobal = json.numero("score_global"),
                 semaforoGlobal = json.textoONull("semaforo_global").aSemaforo(),
                 objetivos = objetivos,
-                ventasPorEmpresa = parseVentasPorEmpresa(json)
+                ventasPorEmpresa = parseVentasPorEmpresa(json),
+                clientesNuevos = parseClientesNuevos(json),
+                ultimaActualizacion = parseUltimaActualizacion(json)
             )
         }
     }
 }
 
+/**
+ * Altas del mes que manda el ERP. Si la clave no viene, la fila no se muestra.
+ * `enUltimaSync` es null cuando el ERP no pudo contar la última corrida.
+ */
+data class ClientesNuevosMes(
+    val periodo: String,
+    val cantidad: Int,
+    val enUltimaSync: Int?
+)
+
+/** Timestamps ISO de la última sincro de pedidos y de clientes. */
+data class UltimaActualizacionSync(
+    val pedidos: String?,
+    val clientes: String?
+)
+
 /** El widget solo existe si hay al menos un objetivo. Una lista vacía no es un error. */
 fun muestraObjetivos(datos: MisObjetivos?): Boolean = datos != null && datos.objetivos.isNotEmpty()
+
+/** La tarjeta (o la fila chica) también aparece si el ERP mandó altas o la última sincro. */
+fun muestraTarjetaObjetivos(datos: MisObjetivos?, avisoError: Boolean): Boolean =
+    tarjetaObjetivos(datos, avisoError) != TarjetaObjetivos.OCULTA ||
+        lineasNovedadSync(datos?.clientesNuevos, datos?.ultimaActualizacion).isNotEmpty()
 
 /** Aviso fijo de la tarjeta. El detalle (status, excepción) va a Logcat, no a la pantalla. */
 const val MENSAJE_ERROR_OBJETIVOS = "No se pudieron cargar los objetivos"
@@ -298,6 +330,53 @@ fun mesCerrado(hoy: String, hasta: String, diasHabilesRestantes: Int): Boolean {
     return hoyFecha.isAfter(hastaFecha)
 }
 
+private val formatoSync = DateTimeFormatter.ofPattern("dd/MM HH:mm", Locale.forLanguageTag("es-AR"))
+
+/** Hora de Argentina para mostrar. Un ISO sin zona no se inventa. */
+fun formatSyncArgentina(raw: String?, zona: ZoneId = ZONA_SAN_LUIS): String? {
+    val value = raw?.trim().orEmpty()
+    if (value.isEmpty()) return null
+    val conOffset = runCatching { OffsetDateTime.parse(value) }.getOrNull()
+    if (conOffset != null) {
+        return conOffset.atZoneSameInstant(zona).format(formatoSync)
+    }
+    val conZona = runCatching { ZonedDateTime.parse(value) }.getOrNull()
+    if (conZona != null) {
+        return conZona.withZoneSameInstant(zona).format(formatoSync)
+    }
+    return null
+}
+
+fun textoClientesNuevosMes(cantidad: Int): String = "Clientes nuevos este mes: $cantidad"
+
+fun textoEntraronUltimaSync(cantidad: Int): String = when (cantidad) {
+    1 -> "1 entró en la última actualización"
+    else -> "$cantidad entraron en la última actualización"
+}
+
+fun textoUltimaActualizacion(sync: UltimaActualizacionSync?, zona: ZoneId = ZONA_SAN_LUIS): String? {
+    val pedidos = formatSyncArgentina(sync?.pedidos, zona)
+    val clientes = formatSyncArgentina(sync?.clientes, zona)
+    if (pedidos == null && clientes == null) return null
+    if (pedidos != null && clientes != null && pedidos != clientes) {
+        return "Última actualización: pedidos $pedidos · clientes $clientes"
+    }
+    return "Última actualización: ${pedidos ?: clientes}"
+}
+
+/** Líneas de la tarjeta. Vacío si el ERP no mandó los campos: la UI no agrega nada. */
+fun lineasNovedadSync(clientes: ClientesNuevosMes?, sync: UltimaActualizacionSync?): List<String> {
+    val lineas = mutableListOf<String>()
+    if (clientes != null) {
+        lineas += textoClientesNuevosMes(clientes.cantidad)
+        val entraron = clientes.enUltimaSync
+        if (entraron != null) lineas += textoEntraronUltimaSync(entraron)
+    }
+    val actualizacion = textoUltimaActualizacion(sync)
+    if (actualizacion != null) lineas += actualizacion
+    return lineas
+}
+
 fun fuenteObjetivoLabel(fuente: String): String = when (fuente.trim().lowercase()) {
     "odoo" -> "Ventas de Odoo"
     "pedidos_erp" -> "Pedidos del ERP"
@@ -340,6 +419,31 @@ private fun agruparEntero(digitos: String): String {
 private fun String?.aSemaforo(): String? {
     val normalized = this?.trim()?.lowercase() ?: return null
     return normalized.takeIf { it == "verde" || it == "amarillo" || it == "rojo" }
+}
+
+private fun parseClientesNuevos(json: JSONObject): ClientesNuevosMes? {
+    if (!json.has("clientes_nuevos") || json.isNull("clientes_nuevos")) return null
+    val obj = json.optJSONObject("clientes_nuevos") ?: return null
+    val cantidad = obj.entero("cantidad") ?: return null
+    val enSync = if (!obj.has("en_ultima_sync") || obj.isNull("en_ultima_sync")) {
+        null
+    } else {
+        obj.entero("en_ultima_sync")
+    }
+    return ClientesNuevosMes(
+        periodo = obj.texto("periodo"),
+        cantidad = cantidad,
+        enUltimaSync = enSync
+    )
+}
+
+private fun parseUltimaActualizacion(json: JSONObject): UltimaActualizacionSync? {
+    if (!json.has("ultima_actualizacion") || json.isNull("ultima_actualizacion")) return null
+    val obj = json.optJSONObject("ultima_actualizacion") ?: return null
+    val pedidos = obj.textoONull("pedidos")
+    val clientes = obj.textoONull("clientes")
+    if (pedidos == null && clientes == null) return null
+    return UltimaActualizacionSync(pedidos, clientes)
 }
 
 private fun JSONObject.listaObjetivos(): List<ObjetivoMes> {
