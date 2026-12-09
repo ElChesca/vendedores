@@ -1,6 +1,10 @@
 package com.baboons.vendedorescalle
 
 import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
@@ -180,8 +184,10 @@ class MainActivity : ComponentActivity() {
         var submittedEstado by remember { mutableStateOf<String?>(null) }
         var submittedIdempotent by remember { mutableStateOf(false) }
         var pendingVerification by remember { mutableStateOf<PendingVerification?>(null) }
-        // Día real del negocio. Jornada, visitas y el outbox usan esta fecha, no la que se mira en Proyectado.
-        val today = remember { LocalDate.now(ZONA_ARGENTINA).toString() }
+        // Día real del negocio. Jornada, visitas nuevas y proyectado de hoy usan esta fecha.
+        // No se congela: al volver al frente o si cambia la fecha del sistema se vuelve a leer.
+        // La cola offline sigue enviando cada visita con la fecha/proyectado con que se guardó.
+        var today by remember { mutableStateOf(fechaHoyArgentina()) }
         val hoy = remember(today) { LocalDate.parse(today) }
         var fechaSeleccionada by remember { mutableStateOf(hoy) }
         var conteosSemana by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
@@ -599,9 +605,48 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        fun alCambiarDiaNegocio(fechaReal: String) {
+            val nuevoHoy = LocalDate.parse(fechaReal)
+            today = fechaReal
+            fechaSeleccionada = nuevoHoy
+            jornadaAbierta = false
+            LocationTrackingService.stop(context)
+            conteosSemana = emptyMap()
+            tokensPorFecha.clear()
+            itemsHoy = emptyList()
+            serverItems = emptyList()
+            proyectadoMeta = ProyectadoDia.vacio(fechaReal)
+            planError = null
+            avisoSinZona = false
+            cargandoProyectado = false
+            planStamp++
+            colaVersion++
+            messages = emptyList()
+            summary = null
+            avisoCierre = null
+            val inicio = nuevoHoy.atStartOfDay(ZONA_ARGENTINA).toInstant().toEpochMilli()
+            val fin = nuevoHoy.plusDays(1).atStartOfDay(ZONA_ARGENTINA).toInstant().toEpochMilli()
+            routePoints = db.allPoints(inicio, fin)
+            val current = session
+            if (current != null) {
+                // Aunque fechaSeleccionada ya fuera este día, hay que pedir jornada/proyectado del hoy real.
+                semanaCargada = lunesDe(nuevoHoy)
+                loadDay(current)
+                cargarSemana(current, nuevoHoy)
+            } else {
+                semanaCargada = null
+            }
+        }
+        fun sincronizarFechaHoy(): Boolean {
+            val fechaReal = fechaHoyArgentina()
+            if (!diaDeNegocioDesactualizado(today, fechaReal)) return false
+            alCambiarDiaNegocio(fechaReal)
+            return true
+        }
         LaunchedEffect(notice) { notice?.let { snackbarHostState.showSnackbar(it); notice = null } }
         SideEffect {
             onForeground = {
+                sincronizarFechaHoy()
                 val current = session
                 if (current != null) {
                     flushPending(current)
@@ -619,9 +664,26 @@ class MainActivity : ComponentActivity() {
             }
             val request = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
             if (manager != null) runCatching { manager.registerNetworkCallback(request, callback) }
+            val dateReceiver = object : BroadcastReceiver() {
+                override fun onReceive(ctx: Context?, intent: Intent?) {
+                    handler.post { onForeground?.invoke() }
+                }
+            }
+            val dateFilter = IntentFilter().apply {
+                addAction(Intent.ACTION_DATE_CHANGED)
+                addAction(Intent.ACTION_TIME_CHANGED) // valor: android.intent.action.TIME_SET
+                addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            }
+            ContextCompat.registerReceiver(
+                context,
+                dateReceiver,
+                dateFilter,
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
             onDispose {
                 onForeground = null
                 if (manager != null) runCatching { manager.unregisterNetworkCallback(callback) }
+                runCatching { context.unregisterReceiver(dateReceiver) }
             }
         }
         LaunchedEffect(session?.businessId, session?.token) {
@@ -655,7 +717,7 @@ class MainActivity : ComponentActivity() {
             val pending = pendingVerification
             if (pending != null && pending.customerId == customer.id) sendVerification(current, pending)
         }
-        LaunchedEffect(tab, jornadaAbierta) {
+        LaunchedEffect(tab, jornadaAbierta, today) {
             if (tab == SellerTab.MAP && jornadaAbierta) while (true) { routePoints = db.allPoints(dayStart, dayEnd); delay(15_000) }
         }
 

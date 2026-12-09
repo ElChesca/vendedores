@@ -295,6 +295,9 @@ class ObjetivosTest {
     fun rangoDelMesYCachePorNegocio() {
         assertEquals("America/Argentina/Buenos_Aires", ZONA_ARGENTINA.id)
         assertEquals("America/Argentina/San_Luis", ZONA_SAN_LUIS.id)
+        assertEquals("2026-12-09", fechaHoyArgentina(LocalDate.of(2026, 12, 9)))
+        assertTrue(diaDeNegocioDesactualizado("2026-12-07", "2026-12-09"))
+        assertFalse(diaDeNegocioDesactualizado("2026-12-09", "2026-12-09"))
         assertEquals("2026-12-01" to "2026-12-31", rangoMesCalendarioArgentina(LocalDate.of(2026, 12, 1)))
         assertEquals("2026-02-01" to "2026-02-28", rangoMesCalendarioArgentina(LocalDate.of(2026, 2, 15)))
         assertEquals("2028-02-01" to "2028-02-29", rangoMesCalendarioArgentina(LocalDate.of(2028, 2, 10)))
