@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.baboons.vendedorescalle.MisObjetivos
 import com.baboons.vendedorescalle.SellerSummary
+import com.baboons.vendedorescalle.ZONA_ARGENTINA
 import com.baboons.vendedorescalle.fuenteLabel
 import com.baboons.vendedorescalle.money
 import com.baboons.vendedorescalle.muestraDesgloseEmpresas
@@ -50,9 +51,9 @@ fun StatsScreen(
     onRange: (String, String) -> Unit
 ) {
     var periodDays by remember { mutableIntStateOf(1) }
-    val until = LocalDate.now()
+    val until = LocalDate.now(ZONA_ARGENTINA)
     val from = until.minusDays((periodDays - 1).toLong())
-    LaunchedEffect(periodDays) { onRange(from.toString(), until.toString()) }
+    LaunchedEffect(periodDays, until) { onRange(from.toString(), until.toString()) }
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),

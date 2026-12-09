@@ -20,6 +20,13 @@ val ZONA_ARGENTINA: ZoneId = ZoneId.of("America/Argentina/Buenos_Aires")
 /** Hora que ve el vendedor. San Luis es UTC-3, igual que el ERP. */
 val ZONA_SAN_LUIS: ZoneId = ZoneId.of("America/Argentina/San_Luis")
 
+/** Día de negocio actual (ISO yyyy-MM-dd) en zona Argentina. */
+fun fechaHoyArgentina(hoy: LocalDate = LocalDate.now(ZONA_ARGENTINA)): String = hoy.toString()
+
+/** La UI guardó un "hoy" que ya no coincide con el calendario real. */
+fun diaDeNegocioDesactualizado(fechaEnMemoria: String, fechaReal: String = fechaHoyArgentina()): Boolean =
+    fechaEnMemoria != fechaReal
+
 data class ObjetivoMes(
     val id: Long,
     val esLegacy: Boolean,
