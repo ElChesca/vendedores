@@ -170,6 +170,9 @@ class MainActivity : ComponentActivity() {
         var prospectProvince by remember { mutableStateOf("") }
         var prospectLocality by remember { mutableStateOf("") }
         var prospectNotes by remember { mutableStateOf("") }
+        var prospectBusy by remember { mutableStateOf(false) }
+        // Misma clave en cada intento del mismo alta: si falla la red y se reintenta, no se duplica.
+        var prospectKey by remember { mutableStateOf(UUID.randomUUID().toString()) }
         var verifyCustomer by remember { mutableStateOf<SellerCustomer?>(null) }
         var verifyFromDetail by remember { mutableStateOf(false) }
         var ficha by remember { mutableStateOf<CustomerFicha?>(null) }
@@ -950,7 +953,7 @@ class MainActivity : ComponentActivity() {
             )
         }
         if (prospectDialog) AlertDialog(
-            onDismissRequest = { prospectDialog = false },
+            onDismissRequest = { if (!prospectBusy) prospectDialog = false },
             title = { Text("Nuevo potencial") },
             text = {
                 Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -965,21 +968,38 @@ class MainActivity : ComponentActivity() {
                 }
             },
             confirmButton = { Button(onClick = {
+                if (prospectBusy) return@Button
                 if (prospectName.isBlank()) { error = "Completa el nombre del comercio"; return@Button }
-                val payload = JSONObject().put("nombre", prospectName.trim()).put("telefono", prospectPhone.trim())
-                    .put("email", prospectEmail.trim()).put("cuit", prospectCuit.trim())
-                    .put("direccion", prospectAddress.trim()).put("provincia", prospectProvince.trim())
-                    .put("localidad", prospectLocality.trim()).put("notas", prospectNotes.trim())
-                    .put("idempotency_key", UUID.randomUUID().toString())
-                BaboonsApi.crearProspecto(session!!, payload) { result ->
-                    if (result.error != null) error = result.error else {
-                        notice = if (result.json?.optBoolean("email_enviado") == true) "Potencial registrado; administracion recibio el aviso" else "Potencial registrado"
-                        prospectDialog = false; prospectName = ""; prospectPhone = ""; prospectEmail = ""; prospectCuit = ""
-                        prospectAddress = ""; prospectProvince = ""; prospectLocality = ""; prospectNotes = ""
+                val seller = session ?: return@Button
+                prospectBusy = true
+                val fecha = today
+                val visitadoEn = visitadoEnIso()
+                val nombre = prospectName; val telefono = prospectPhone; val correo = prospectEmail; val cuit = prospectCuit
+                val direccion = prospectAddress; val provincia = prospectProvince; val localidad = prospectLocality; val notas = prospectNotes
+                val clave = prospectKey
+                scope.launch {
+                    // GPS de la visita: si no hay permiso o falla, se registra igual sin coordenadas.
+                    val fix = captureVisitFix(context)
+                    val payload = prospectoPayload(
+                        nombre, telefono, correo, cuit, direccion, provincia, localidad, notas,
+                        clave, fecha, visitadoEn, fix
+                    )
+                    BaboonsApi.crearProspecto(seller, payload) { result ->
+                        prospectBusy = false
+                        if (result.error != null) error = result.error else {
+                            notice = mensajePotencialRegistrado(result.json)
+                            prospectDialog = false; prospectName = ""; prospectPhone = ""; prospectEmail = ""; prospectCuit = ""
+                            prospectAddress = ""; prospectProvince = ""; prospectLocality = ""; prospectNotes = ""
+                            prospectKey = UUID.randomUUID().toString()
+                            if (session?.token == seller.token) {
+                                loadDay(seller)
+                                cargarDia(seller, hoy)
+                            }
+                        }
                     }
                 }
-            }, shape = MaterialTheme.shapes.medium) { Text("Registrar") } },
-            dismissButton = { TextButton(onClick = { prospectDialog = false }) { Text("Cancelar") } }
+            }, enabled = !prospectBusy, shape = MaterialTheme.shapes.medium) { Text(if (prospectBusy) "Registrando…" else "Registrar") } },
+            dismissButton = { TextButton(onClick = { prospectDialog = false }, enabled = !prospectBusy) { Text("Cancelar") } }
         )
     }
 }

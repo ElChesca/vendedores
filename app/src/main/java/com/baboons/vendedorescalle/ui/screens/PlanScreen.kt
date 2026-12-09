@@ -84,6 +84,7 @@ import com.baboons.vendedorescalle.FiltroRecorrido
 import com.baboons.vendedorescalle.LocationFix
 import com.baboons.vendedorescalle.PlanEntry
 import com.baboons.vendedorescalle.PlanModo
+import com.baboons.vendedorescalle.ProspectoVisitado
 import com.baboons.vendedorescalle.ProyectadoDia
 import com.baboons.vendedorescalle.RESULTADOS_VISITA
 import com.baboons.vendedorescalle.SellerCustomer
@@ -280,6 +281,13 @@ fun PlanScreen(
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                if (proyectado.prospectos.isNotEmpty()) {
+                                    Text(
+                                        "Potenciales: ${proyectado.prospectos.size}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                     }
@@ -344,6 +352,11 @@ fun PlanScreen(
                             onVisit = { abrirVisita(entry) },
                             onRetry = { onRetryVisit(entry) }
                         )
+                    }
+                }
+                if (proyectado.prospectos.isNotEmpty() && filtro != FiltroRecorrido.PENDIENTES) {
+                    items(proyectado.prospectos.size) { index ->
+                        PotencialCard(proyectado.prospectos[index])
                     }
                 }
             } else {
@@ -520,6 +533,24 @@ fun PlanScreen(
                 ) { Text("Confirmar visita") }
             },
             dismissButton = { TextButton(onClick = { visitTarget = null }) { Text("Cancelar") } }
+        )
+    }
+}
+
+/** Potencial registrado como visita del día: solo lectura, sin botones de venta. */
+@Composable
+private fun PotencialCard(prospecto: ProspectoVisitado) {
+    Card(
+        border = BorderStroke(1.5.dp, SemaforoVerde),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Text(
+            prospecto.etiqueta(),
+            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.titleSmall,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp)
         )
     }
 }
