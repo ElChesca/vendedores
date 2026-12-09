@@ -61,7 +61,8 @@ data class ProyectadoDia(
     val requiereGps: Boolean,
     val radioMetros: Int,
     val resumen: ProyectadoResumen,
-    val items: List<PlanEntry>
+    val items: List<PlanEntry>,
+    val prospectos: List<ProspectoVisitado> = emptyList()
 ) {
     val sinGuardar: Boolean get() = proyectadoId == null && items.isEmpty()
 
@@ -364,8 +365,84 @@ fun proyectadoDesdeJson(json: JSONObject): ProyectadoDia {
         requiereGps = gpsExplicito ?: true,
         radioMetros = json.intPositive("radio_tolerancia_metros", 250),
         resumen = resumen,
-        items = items
+        items = items,
+        prospectos = prospectosVisitadosDesdeJson(json)
     )
+}
+
+/** Potencial registrado como visita del día. Solo se muestra; no tiene venta ni resultado. */
+data class ProspectoVisitado(
+    val visitaId: Long?,
+    val leadId: Long?,
+    val nombre: String,
+    val visitadoEn: String,
+    val latitud: Double?,
+    val longitud: Double?
+) {
+    /** "Potencial · Nombre · 14:32". Si no hay hora, se omite. */
+    fun etiqueta(): String = listOf("Potencial", nombre.ifBlank { "Sin nombre" }, horaVisita(visitadoEn))
+        .filter { it.isNotBlank() }
+        .joinToString(" · ")
+}
+
+/** Un backend viejo no manda prospectos_visitados: se toma como lista vacía. */
+fun prospectosVisitadosDesdeJson(json: JSONObject): List<ProspectoVisitado> {
+    val array = json.optJSONArray("prospectos_visitados") ?: return emptyList()
+    return buildList {
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index) ?: continue
+            val latitud = item.doubleNullable("latitud")
+            val longitud = item.doubleNullable("longitud")
+            val coordenadasValidas = latitud != null && longitud != null && isValidMapCoordinate(latitud, longitud)
+            add(
+                ProspectoVisitado(
+                    visitaId = item.longNullable("visita_id"),
+                    leadId = item.longNullable("lead_id"),
+                    nombre = item.textNullable("nombre").orEmpty(),
+                    visitadoEn = item.textNullable("visitado_en").orEmpty(),
+                    latitud = if (coordenadasValidas) latitud else null,
+                    longitud = if (coordenadasValidas) longitud else null
+                )
+            )
+        }
+    }
+}
+
+/**
+ * Cuerpo de POST /prospectos. Latitud y longitud van juntas o no van.
+ * fecha es el día de negocio de la app y visitado_en el momento en que se tocó Registrar.
+ */
+fun prospectoPayload(
+    nombre: String,
+    telefono: String,
+    email: String,
+    cuit: String,
+    direccion: String,
+    provincia: String,
+    localidad: String,
+    notas: String,
+    idempotencyKey: String,
+    fecha: String,
+    visitadoEn: String,
+    fix: LocationFix?
+): JSONObject {
+    val body = JSONObject()
+        .put("nombre", nombre.trim()).put("telefono", telefono.trim())
+        .put("email", email.trim()).put("cuit", cuit.trim())
+        .put("direccion", direccion.trim()).put("provincia", provincia.trim())
+        .put("localidad", localidad.trim()).put("notas", notas.trim())
+        .put("idempotency_key", idempotencyKey)
+        .put("fecha", fecha)
+        .put("visitado_en", visitadoEn)
+    if (fix != null && isValidMapCoordinate(fix.latitude, fix.longitude)) {
+        body.put("latitud", fix.latitude).put("longitud", fix.longitude)
+    }
+    return body
+}
+
+fun mensajePotencialRegistrado(json: JSONObject?): String {
+    val base = "Potencial registrado como visita"
+    return if (json?.optBoolean("email_enviado") == true) "$base; administración recibió el aviso" else base
 }
 
 fun resumenDesdeJson(json: JSONObject): ProyectadoResumen = ProyectadoResumen(
@@ -543,6 +620,15 @@ private fun JSONObject.doubleOrZero(key: String): Double {
         is String -> raw.toDoubleOrNull() ?: 0.0
         else -> 0.0
     }
+}
+
+private fun JSONObject.doubleNullable(key: String): Double? {
+    if (!has(key) || isNull(key)) return null
+    return when (val raw = opt(key)) {
+        is Number -> raw.toDouble()
+        is String -> raw.toDoubleOrNull()
+        else -> null
+    }?.takeIf { it.isFinite() }
 }
 
 private fun JSONObject.boolNullable(key: String): Boolean? {
