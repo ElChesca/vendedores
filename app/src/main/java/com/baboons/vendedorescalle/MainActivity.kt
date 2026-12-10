@@ -499,6 +499,8 @@ class MainActivity : ComponentActivity() {
             BaboonsApi.jornada(s, today) { result ->
                 busy = false
                 if (result.error != null) { error = result.error; return@jornada }
+                // Una recarga que anduvo bien saca el aviso rojo de un error anterior (ya no corresponde).
+                error = null
                 val data = result.json ?: JSONObject()
                 val j = data.optJSONObject("jornada") ?: data
                 val state = j.optString("estado").lowercase()
@@ -932,7 +934,10 @@ class MainActivity : ComponentActivity() {
                         onRange = { from, until ->
                         loadObjetivos(session!!)
                         BaboonsApi.tablero(session!!, from, until) { result ->
-                            if (result.error != null) error = result.error else summary = SellerSummary.fromJson(result.json ?: JSONObject())
+                            if (result.error != null) error = result.error else {
+                                error = null
+                                summary = SellerSummary.fromJson(result.json ?: JSONObject())
+                            }
                         }
                     })
                 }
