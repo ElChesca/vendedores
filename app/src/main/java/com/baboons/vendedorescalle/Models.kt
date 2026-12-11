@@ -22,8 +22,8 @@ data class DailyMessage(
     companion object {
         fun fromJson(json: JSONObject) = DailyMessage(
             id = json.optLong("id"),
-            title = json.optString("titulo"),
-            content = json.optString("contenido"),
+            title = json.textOrEmpty("titulo"),
+            content = json.textOrEmpty("contenido"),
             required = json.optBoolean("obligatorio"),
             accepted = if (json.isNull("aceptado")) null else json.optBoolean("aceptado")
         )
@@ -46,9 +46,9 @@ data class SellerCustomer(
     companion object {
         fun fromJson(json: JSONObject) = SellerCustomer(
             id = json.optLong("id"),
-            name = json.optString("nombre"),
-            address = json.optString("direccion"),
-            phone = json.optString("telefono"),
+            name = json.textOrEmpty("nombre"),
+            address = json.textOrEmpty("direccion"),
+            phone = json.textOrEmpty("telefono"),
             latitude = json.numberOrNull("latitud"),
             longitude = json.numberOrNull("longitud"),
             email = json.textOrEmpty("email"),
@@ -133,14 +133,14 @@ data class SellerOrder(
 
     companion object {
         fun fromJson(json: JSONObject) = SellerOrder(
-            name = json.optString("name"),
-            fecha = json.optString("fecha"),
-            cliente = json.optString("cliente"),
+            name = json.textOrEmpty("name"),
+            fecha = json.textOrEmpty("fecha"),
+            cliente = json.textOrEmpty("cliente"),
             total = json.numberOrNull("total") ?: 0.0,
             neto = json.numberOrNull("neto") ?: 0.0,
             odooOrderId = json.longOrNull("odoo_order_id"),
             ventaId = json.longOrNull("venta_id"),
-            state = json.optString("state")
+            state = json.textOrEmpty("state")
         )
     }
 }
@@ -291,10 +291,10 @@ data class CustomerPurchases(
             val month = json.optJSONObject("comprado_mes") ?: JSONObject()
             return CustomerPurchases(
                 clienteId = json.longOrNull("cliente_id") ?: json.optLong("cliente_id"),
-                clienteNombre = json.optString("cliente_nombre"),
+                clienteNombre = json.textOrEmpty("cliente_nombre"),
                 fuente = json.optionalString("fuente").toFuente(),
                 compradoMes = MonthPurchases(
-                    mes = month.optString("mes"),
+                    mes = month.textOrEmpty("mes"),
                     neto = month.optionalNumber("neto") ?: 0.0,
                     total = month.optionalNumber("total") ?: 0.0,
                     cantidad = month.intOrDefault("cantidad")

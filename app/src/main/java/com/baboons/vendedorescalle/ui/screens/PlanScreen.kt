@@ -371,7 +371,9 @@ fun PlanScreen(
                                 Checkbox(amount != null, { checked -> if (checked) selected[customer.id] = 0.0 else selected.remove(customer.id) })
                                 Column(Modifier.weight(1f)) {
                                     Text(customer.name, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
-                                    Text(customer.address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (customer.address.isNotBlank()) {
+                                        Text(customer.address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         TextButton(onClick = { onOpenCustomer(customer) }) { Text("Ver ficha") }
                                         TextButton(onClick = { onVerify(customer) }) { Text("Verificar datos") }
@@ -455,13 +457,17 @@ fun PlanScreen(
                             Card(modifier = Modifier.fillMaxWidth().clickable { chosenCustomer = c }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                                 Column(Modifier.padding(10.dp)) {
                                     Text(c.name, fontWeight = FontWeight.Bold)
-                                    Text(c.address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (c.address.isNotBlank()) {
+                                        Text(c.address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                 }
                             }
                         }
                     } else {
                         Text("Seleccionado: ${chosenCustomer!!.name}", fontWeight = FontWeight.Bold)
-                        Text(chosenCustomer!!.address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (chosenCustomer!!.address.isNotBlank()) {
+                            Text(chosenCustomer!!.address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         OutlinedTextField(exceptionReason, { exceptionReason = it }, label = { Text("Motivo de la excepcion *") }, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small)
                         TextButton(onClick = { chosenCustomer = null }) { Text("Cambiar cliente") }
                     }
